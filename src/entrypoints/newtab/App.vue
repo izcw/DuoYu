@@ -291,7 +291,6 @@ function stepPage(direction: number) {
   --desktop-menu-width: 107px;
   width: 100%;
   min-width: 0;
-  container-type: size;
   height: 100svh;
   min-height: 0;
   overflow: clip;
@@ -302,9 +301,8 @@ function stepPage(direction: number) {
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   min-width: 0;
-  /* Both pages give GridStack the same available height per logical row. */
-  --desktop-row-room: max(1px, min(calc((100cqh - 154px) / 8), calc((100cqh - 248px) / 5)));
-  grid-template-rows: auto minmax(0, 1fr) calc(5 * var(--desktop-row-room));
+  /* Fit the active grid into the space between the search box and the Dock. */
+  grid-template-rows: auto clamp(12px, 2svh, 24px) minmax(0, 1fr);
   align-items: stretch;
   width: 100%;
   height: 100%;
@@ -319,14 +317,11 @@ function stepPage(direction: number) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 40px;
+  padding-top: clamp(12px, calc(16svh - 104px), 40px);
   transition:
     padding 550ms ease,
     transform 550ms ease;
   z-index: 5;
-}
-.is-apps-page .start-panel {
-  grid-template-rows: auto minmax(0, 1fr) calc(8 * var(--desktop-row-room));
 }
 .is-apps-page .desktop-header :deep(.search-form) { margin-top: 18px; }
 .is-apps-page .desktop-header {
@@ -358,6 +353,17 @@ function stepPage(direction: number) {
 }
 .desktop-content :deep(.library-scroll) {
   padding: 0;
+}
+.desktop-library :deep(.library-scroll) {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.desktop-library :deep(.library-grid-container) {
+  /* Keep all eight rows reachable when fitting them would shrink their labels. */
+  height: auto;
+  min-height: 100%;
+  max-height: calc(var(--grid-natural-height) * 0.85);
+  aspect-ratio: var(--grid-aspect);
 }
 .desktop-content :deep(.library-search) {
   display: none;

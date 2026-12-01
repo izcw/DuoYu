@@ -597,6 +597,8 @@ async function note(event: Event, id: string) {
     :style="{
       justifyContent: alignment === 'end' ? 'flex-end' : 'center',
       '--desktop-icon-size': DESKTOP_ICON_SIZE + 'px',
+      '--grid-natural-height': rows * DESKTOP_GRID_CELL_HEIGHT + 'px',
+      '--grid-aspect': (DESKTOP_GRID_COLUMNS * DESKTOP_GRID_CELL_WIDTH) / (rows * DESKTOP_GRID_CELL_HEIGHT),
     }"
   >
     <div

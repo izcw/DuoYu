@@ -138,10 +138,10 @@ html[data-wallpaper-preview='ready'] .wallpaper-shade,
 }
 .clock-time {
   display: block;
-  font-size: 70px;
+  font-size: clamp(44px, calc(15svh - 65px), 70px);
   transform: scaleY(1.16);
   transform-origin: center top;
-  margin-bottom: 13px;
+  margin-bottom: 0.1857em;
   line-height: 1.15;
   font-weight: 700;
   letter-spacing: 1px;
@@ -167,7 +167,7 @@ html[data-wallpaper-preview='ready'] .wallpaper-shade,
   flex-wrap: wrap;
   gap: 6px 14px;
   margin: 0 0 4px;
-  font-size: 16px;
+  font-size: clamp(14px, 1.8svh, 16px);
   font-weight: 400;
   letter-spacing: 1px;
   white-space: pre-wrap;
@@ -193,11 +193,11 @@ html[data-wallpaper-preview='ready'] .wallpaper-shade,
   }
 }
 .search-form {
-  --search-height: 52px;
+  --search-height: clamp(44px, calc(4svh + 16px), 52px);
   position: relative;
   z-index: 10;
-  width: min(500px, 100%);
-  margin-top: 36px;
+  width: min(100%, clamp(416px, calc(35svh + 185px), 500px));
+  margin-top: clamp(16px, calc(12svh - 72px), 36px);
 }
 .search-box {
   height: var(--search-height);

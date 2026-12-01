@@ -68,6 +68,29 @@ try {
     );
   }
   await geometry(5, true);
+  const desktopViewport = page.viewportSize();
+  await page.setViewportSize({ width: 1536, height: 729 });
+  const searchBox = page.locator('.search-box');
+  const clock = page.locator('.clock-time');
+  await expect
+    .poll(() => clock.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)))
+    .toBeLessThan(46);
+  const compactSearch = await searchBox.boundingBox();
+  const compactGrid = await grid.boundingBox();
+  const compactDock = await page.locator('.desktop-dock').boundingBox();
+  assert.ok(
+    Math.abs(compactSearch.width - 440) < 1 &&
+      Math.abs(compactSearch.height - 45) < 1,
+    'compact laptop search',
+  );
+  assert.ok(
+    compactGrid.width >= 1344 * 0.85,
+    'five home rows use the available height',
+  );
+  assert.ok(compactGrid.y >= compactSearch.y + compactSearch.height);
+  assert.ok(compactGrid.y + compactGrid.height <= compactDock.y);
+  await page.setViewportSize(desktopViewport);
+  await expect(clock).toHaveCSS('font-size', '70px');
   const directional = await grid.evaluate((el) => {
     const Engine = el.gridstack.engine.constructor;
     const run = (nodes, desired, column = 18, maxRow = 10) => {
@@ -235,6 +258,27 @@ try {
   await expect(page.locator('[data-library-id="demo-folder"]')).toBeVisible();
   await page.waitForTimeout(800);
   await geometry(8, false);
+  await page.setViewportSize({ width: 1536, height: 729 });
+  const libraryScroll = page.locator('.desktop-library .library-scroll');
+  await expect
+    .poll(async () => (await grid.boundingBox()).width)
+    .toBeGreaterThan(1130);
+  const scrollBox = await libraryScroll.boundingBox();
+  await page.mouse.move(
+    scrollBox.x + scrollBox.width / 2,
+    scrollBox.y + scrollBox.height / 2,
+  );
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => libraryScroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(() => libraryScroll.evaluate(
+    (el) => el.scrollHeight - el.clientHeight - el.scrollTop,
+  )).toBeLessThanOrEqual(1);
+  const lastCell = await page.locator('.grid-guide-cells > span').last().boundingBox();
+  assert.ok(lastCell.y + lastCell.height <= scrollBox.y + scrollBox.height + 1);
+  await page.setViewportSize(desktopViewport);
+  await expect.poll(() => libraryScroll.evaluate(
+    (el) => el.scrollHeight - el.clientHeight,
+  )).toBe(0);
   for (const id of ['demo-folder', 'demo-calendar', 'demo-link-10']) {
     const item = page.locator(`[data-library-id="${id}"]`);
     const label = item.locator(':scope > .tile-caption');
