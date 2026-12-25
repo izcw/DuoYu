@@ -50,13 +50,15 @@ let ready = false;
 let stopReading: (() => void) | undefined;
 let writeQueue = Promise.resolve();
 function wheelEntries(stored?: ShortcutItem[]): ShortcutItem[] {
+  // 旧版游客配置和账号同步数据都可能包含已下线的画布入口。
+  const savedItems = stored?.filter(item => item.id !== 'duoyu-canvas');
   const addEntry = defaults[defaults.length - 1]!;
   if (guestMode) {
-    const entries = stored ?? actions;
+    const entries = savedItems ?? actions;
     return entries.some(item => item.id === 'add') ? entries : [...entries, addEntry];
   }
   const retired = ['duoyu-library', 'bilibili', 'xiaohongshu', 'deepseek', 'mail', 'translate', 'translation', 'baidu-translate'];
-  const entries = (stored ?? defaults).filter(item =>
+  const entries = (savedItems ?? defaults).filter(item =>
     !retired.includes(item.id) && (item.id === 'duoyu-translate' || !item.url?.startsWith('https://fanyi.baidu.com/')));
   if (!entries.some(item => item.id === 'add')) entries.push(addEntry);
   for (const action of actions) {

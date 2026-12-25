@@ -73,7 +73,6 @@ try {
   const expected = [
     'duoyu-home',
     'duoyu-workspace',
-    'duoyu-canvas',
     'duoyu-memo',
     'duoyu-translate',
   ];

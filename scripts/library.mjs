@@ -81,6 +81,7 @@ try {
                 url: 'https://example.com',
                 icon: '/images/github.png',
               },
+              { id: 'duoyu-canvas', name: '画布', icon: '/images/add.png' },
               { id: 'bilibili', name: '旧哔哩哔哩', icon: '/images/add.png' },
               { id: 'deepseek', name: '旧DeepSeek', icon: '/images/add.png' },
               { id: 'translate', name: '旧翻译', icon: '/images/add.png' },
@@ -116,26 +117,22 @@ try {
       .evaluateAll((nodes) => nodes.map((n) => n.dataset.item)),
     [
       'custom',
-      'duoyu-canvas',
       'duoyu-memo',
       'duoyu-translate',
       'duoyu-workspace',
-      'duoyu-library',
       'add',
     ],
   );
   const initialTabCount = (await page.evaluate(() => chrome.tabs.query({})))
     .length;
-  for (const name of ['画布', '便签']) {
-    await wheel.getByRole('menuitem', { name, exact: true }).click();
-    await expect(wheel).toHaveCount(0);
-    assert.equal(
-      (await page.evaluate(() => chrome.tabs.query({}))).length,
-      initialTabCount,
-    );
-    await expect(page.locator('.workspace-overlay')).toHaveCount(0);
-    await showWheel();
-  }
+  await expect(wheel.locator('[data-item="duoyu-canvas"]')).toHaveCount(0);
+  await wheel.getByRole('menuitem', { name: '便签', exact: true }).click();
+  await expect(wheel).toHaveCount(0);
+  await expect(page.locator('.workspace-overlay')).toBeVisible();
+  assert.equal((await page.evaluate(() => chrome.tabs.query({}))).length, initialTabCount);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.workspace-overlay')).toHaveCount(0);
+  await showWheel();
   await wheel.getByRole('menuitem', { name: '翻译', exact: true }).click();
   await expect
     .poll(async () =>

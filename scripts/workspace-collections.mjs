@@ -926,16 +926,14 @@ try {
   await page.keyboard.press('Escape');
   const dockGrid = page.getByRole('navigation', { name: '快捷 Dock', exact: true });
   const docks = dockGrid.locator('[data-dock-id]');
-  await expect(docks).toHaveCount(5);
-  for (const id of ['duoyu-home', 'duoyu-workspace', 'duoyu-canvas', 'duoyu-memo']) {
+  await expect(docks).toHaveCount(4);
+  for (const id of ['duoyu-home', 'duoyu-workspace', 'duoyu-memo']) {
     await expect(dockGrid.locator(`[data-dock-id="${id}"]`)).not.toHaveAttribute('data-drag-handle');
   }
-  await dockGrid.getByRole('button', { name: '画布', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '画布', exact: true })).toBeVisible();
-  await expect(board).toHaveCount(0);
+  await expect(dockGrid.locator('[data-dock-id="duoyu-canvas"]')).toHaveCount(0);
   await page.keyboard.press('ArrowRight');
+  await expect(board).toHaveCount(0);
   await expect(dockGrid.getByRole('button', { name: '便签', exact: true })).toHaveAttribute('aria-current', 'page');
-  await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');
   await expect(board).toBeVisible();
   await page.reload();
@@ -953,7 +951,6 @@ try {
     .toEqual([
       'duoyu-home',
       'duoyu-workspace',
-      'duoyu-canvas',
       'duoyu-memo',
       'duoyu-translate',
     ]);
@@ -988,13 +985,12 @@ try {
     .toContain('https://fanyi.baidu.com/');
   await translated.close();
   await page.bringToFront();
-  // Memo/canvas are existing inactive entries, not implemented workflows.
   await expect(
     dock.getByRole('button', { name: '便签', exact: true }),
   ).toBeVisible();
   await expect(
     dock.getByRole('button', { name: '画布', exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await dock.getByRole('button', { name: '首页', exact: true }).click();
   await expect(page.locator('.workspace-overlay')).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });
