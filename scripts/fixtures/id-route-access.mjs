@@ -54,12 +54,17 @@ export async function reviewRouteAccess({ context, origin, evidence }) {
           { times: 1 },
         );
         await page.goto(origin + '/#/account/profile');
-        await expect(page.locator('body')).toContainText(
-          '暂时无法连接多鱼账号',
+        const startup = page.locator('#account-startup');
+        await expect(startup.getByRole('alert')).toContainText(
+          '连接失败，请检查网络后重试。',
           { timeout: 5000 },
         );
         assert.equal(new URL(page.url()).hash, '#/account/profile');
-        await page.reload();
+        await startup
+          .getByRole('button', { name: '重试', exact: true })
+          .click();
+        await expect(startup).toHaveCount(0);
+        assert.equal(new URL(page.url()).hash, '#/account/profile');
         await expect(
           page.getByRole('heading', { name: '账号与安全', exact: true }),
         ).toBeVisible();

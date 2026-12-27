@@ -7,6 +7,8 @@ import { reviewBusinessCrud } from './business-crud.mjs';
 export async function reviewBusinessPages({
   context,
   origin,
+  db,
+  verifyRenewal,
   assetOrigin,
   syncPool,
   account,
@@ -49,14 +51,101 @@ export async function reviewBusinessPages({
       'PASS real OIDC backend administrator login and encrypted session',
     );
     const me = origin + '/api/admin/me';
-    await page.route(me, route => route.fulfill({status: 503, body: 'gateway unavailable'}), {times: 1});
+    const initial = (await context.cookies(origin)).find(
+      (c) => c.name === 'duoyu_admin',
+    );
+    assert.ok(initial);
+    const check = async () =>
+      (await context.request.get(me, { ignoreHTTPSErrors: true })).status();
+    const sessions = async () =>
+      (await syncPool.query('SELECT count(*)::int AS n FROM backend_sessions'))
+        .rows[0].n;
+    await page.goto(origin + '/auth/login');
+    await expect(page.locator('#legal-accept')).not.toBeChecked();
+    await page.locator('#cancel-request').click();
+    await page.waitForURL(origin + '/');
+    assert.equal(await check(), 200);
+    assert.equal(await sessions(), 1);
+    await page.goto(origin + '/auth/login');
+    await expect(page.locator('#legal-accept')).not.toBeChecked();
+    await page.locator('#legal-accept').check();
+    await page.locator('#continue').click();
+    await page.waitForURL(origin + '/');
+    await expect(
+      page.getByRole('heading', { name: '概览', exact: true }),
+    ).toBeVisible();
+    assert.equal(await sessions(), 1);
+    assert.equal(
+      (
+        await context.request.get(me, {
+          ignoreHTTPSErrors: true,
+          headers: { Cookie: 'duoyu_admin=' + initial.value },
+        })
+      ).status(),
+      401,
+    );
+    assert.equal(await check(), 200);
+    results.push({
+      flow: 'Cancel preserves local login, replacement invalidates only previous cookie',
+      passed: true,
+    });
+    console.log(
+      'PASS management refusal preserves login, reauthorization replaces the current local session',
+    );
+    if (verifyRenewal) {
+      const rotations = async () =>
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM refresh_tokens t JOIN refresh_families f ON f.id=t.family_id WHERE f.app_id='isolated_admin' AND NOT f.revoked AND t.used",
+          )
+        ).rows[0].n;
+      assert.equal(await rotations(), 0);
+      const before = (
+        await syncPool.query('SELECT encrypted FROM backend_sessions')
+      ).rows[0].encrypted;
+      await expect
+        .poll(
+          async () => {
+            const responses = await Promise.all([check(), check()]);
+            assert.deepEqual(responses, [200, 200]);
+            return rotations();
+          },
+          { timeout: 360000, intervals: [5000, 15000] },
+        )
+        .toBe(1);
+      const after = (
+        await syncPool.query('SELECT encrypted FROM backend_sessions')
+      ).rows[0].encrypted;
+      assert.ok(!before.equals(after));
+      assert.equal(await check(), 200);
+      assert.equal(await rotations(), 1);
+      results.push({
+        flow: 'Management real-time expiry, concurrent renewal, encrypted state persisted',
+        passed: true,
+      });
+      console.log(
+        'PASS concurrent management calls after natural expiry rotate once and persist renewed credentials',
+      );
+    }
+    await page.route(
+      me,
+      (route) => route.fulfill({ status: 503, body: 'gateway unavailable' }),
+      { times: 1 },
+    );
     await page.goto(origin + '/users');
     await expect(page.getByRole('alert')).toContainText('503');
-    await expect(page.getByRole('link', { name: '登录 DuoYu ID' })).toHaveCount(0);
-    await page.getByRole('button', {name: '重试'}).click();
-    await expect(page.getByRole('heading', {name: '用户管理', exact: true})).toBeVisible();
+    await expect(page.getByRole('link', { name: '登录 DuoYu ID' })).toHaveCount(
+      0,
+    );
+    await page.getByRole('button', { name: '重试' }).click();
+    await expect(
+      page.getByRole('heading', { name: '用户管理', exact: true }),
+    ).toBeVisible();
     assert.equal(new URL(page.url()).pathname, '/users');
-    results.push({name:'Temporary session error retries on original page', passed:true});
+    results.push({
+      name: 'Temporary session error retries on original page',
+      passed: true,
+    });
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 1000 });
       for (const [route, title] of pages) {

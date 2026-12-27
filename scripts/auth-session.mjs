@@ -29,7 +29,7 @@ const initial = () => ({
   refresh: 'refresh',
   expires: Date.now() + 300000,
 });
-async function setup(seed, overrides = {}) {
+async function setup(seed, overrides = {}, site = {}) {
   const local = { authRenewal: seed },
     cache = {},
     listeners = [];
@@ -44,6 +44,8 @@ async function setup(seed, overrides = {}) {
   let exchanges = 0;
   const browser = {
     storage: { local: storage(local), session: storage(cache) },
+    tabs: { query: async () => site.tabs || [] },
+    permissions: { contains: async () => site.permission === true },
     runtime: {
       id: 'ext',
       getURL: (p) => 'chrome-extension://ext' + p,
@@ -91,8 +93,78 @@ async function setup(seed, overrides = {}) {
         resolve,
       ),
     );
-  return { status, local, cache, exchanges: () => exchanges };
+  const icon = (url) =>
+    new Promise((resolve, reject) => {
+      const pending = listeners[0](
+        { type: 'website-icon', url },
+        { id: 'ext', url: 'chrome-extension://ext/newtab.html' },
+        resolve,
+      );
+      if (!pending) reject(Error('Icon message was ignored'));
+    });
+  return { status, icon, local, cache, exchanges: () => exchanges };
 }
+// An optional site lookup must never spend a refresh token or clear a session.
+// Use the real worker and metadata client with a transport confined to this test.
+{
+  const metadataSource = (
+    await readFile('src/features/library/remote-metadata.ts', 'utf8')
+  ).replaceAll('import.meta.env.VITE_SYNC_URL', "'https://sync.example.test'");
+  const compiled = ts.transpileModule(metadataSource, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  }).outputText;
+  const api = {};
+  const requests = [];
+  const mockFetch = async (target, options) => {
+    requests.push([target, options]);
+    if (requests.length === 1) throw new TypeError('network unavailable');
+    return Response.json({ title: '', icon: '' });
+  };
+  new Function('exports', 'fetch', compiled)(api, mockFetch);
+  const url = 'https://site.example.test/';
+  const site = { permission: false, tabs: [] };
+  const stored = initial();
+  let localLookups = 0;
+  const worker = await setup(
+    structuredClone(stored),
+    {
+      remoteMetadata: api.remoteMetadata,
+      websiteIcon: async () => {
+        localLookups++;
+        return 'local-icon';
+      },
+    },
+    site,
+  );
+  const missing = await worker.icon(url);
+  assert.ok(missing.error && !missing.icon);
+  assert.equal(localLookups, 0);
+  site.permission = true;
+  assert.equal((await worker.icon(url)).icon, 'local-icon');
+  assert.equal(localLookups, 1);
+  site.tabs = [{ url, favIconUrl: url + 'favicon.ico' }];
+  assert.equal((await worker.icon(url)).icon, url + 'favicon.ico');
+  assert.equal(requests.length, 2);
+  for (const [target, options] of requests) {
+    assert.equal(
+      target,
+      'https://sync.example.test/api/v1/website-metadata?url=' +
+        encodeURIComponent(url),
+    );
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.headers, undefined);
+  }
+  assert.deepEqual(worker.local.authRenewal, stored);
+  assert.deepEqual((await worker.status()).view.account, account);
+  assert.equal(worker.exchanges(), 0);
+  console.log(
+    'PASS icon lookup failure respects site access, preserves account and never rotates or transmits login credentials',
+  );
+}
+
 let t = await setup(initial());
 assert.deepEqual((await t.status()).view.account, account);
 assert.equal(t.exchanges(), 0); // Empty session cache after browser restart.

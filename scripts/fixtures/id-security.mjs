@@ -27,6 +27,18 @@ export async function reviewIdentitySecurity({
   desktop.setDefaultTimeout(15000);
   await desktop.route('**/api/auth/code', (route) => route.abort());
   const login = await desktop.newPage();
+  const newDesktopLogin = async () => {
+    // End the preceding app document before clearing its cookies. Otherwise a
+    // pending account lookup can redirect it during the next navigation.
+    await expect(
+      login.getByRole('heading', { name: '账号与安全', exact: true }),
+    ).toBeVisible();
+    await expect(login.locator('.el-loading-mask:visible')).toHaveCount(0);
+    await login.goto('about:blank');
+    await desktop.clearCookies();
+    await login.goto(origin + '/login');
+    await expect(login.locator('#legal-accept')).not.toBeChecked();
+  };
   const results = [],
     errors = [];
   let passed = false;
@@ -324,8 +336,7 @@ export async function reviewIdentitySecurity({
     await db.query('UPDATE authenticators SET last_step=-1 WHERE user_id=$1', [
       userId,
     ]);
-    await desktop.clearCookies();
-    await login.goto(origin + '/login');
+    await newDesktopLogin();
     await login.locator('#authenticator-open').click();
     await login.locator('#authenticator-account').fill(email);
     const loginCode = totp();
@@ -365,8 +376,7 @@ export async function reviewIdentitySecurity({
     });
     console.log('PASS isolated TOTP enrollment and actual dynamic-code login');
 
-    await desktop.clearCookies();
-    await login.goto(origin + '/login');
+    await newDesktopLogin();
     await login.locator('#authenticator-open').click();
     await login.locator('#authenticator-recovery').click();
     await login.locator('#authenticator-account').fill(email);
