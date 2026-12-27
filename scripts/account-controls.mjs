@@ -39,6 +39,7 @@ async function controls(file, expose) {
     useWindowSize: () => ({ width: ref(1440) }),
     useElementSize: () => ({ width: ref(1120) }),
     usePagedList: () => ({ rows: ref([]), total: ref(0) }),
+    listFilters: { restore: () => undefined },
     useUserStore: () => ({
       get info() {
         return { roles: roles.value };
@@ -48,6 +49,9 @@ async function controls(file, expose) {
     onMounted: (cb) => mounted.push(cb),
     onBeforeUnmount: (cb) => disposed.push(cb),
     onBeforeRouteLeave() {},
+    onBeforePageRefresh(fn) {
+      assert.equal(typeof fn, 'function');
+    },
     onBeforeRouteUpdate() {},
     window: { addEventListener() {}, removeEventListener() {} },
     ElMessage: { error() {}, success() {} },
@@ -71,12 +75,15 @@ async function controls(file, expose) {
 test('passkey removal uses the currently displayed route and issues a single delete', async () => {
   const { state, route, requests } = await controls(
     'profile/index.vue',
-    'selectPasskey,securityAction,passkeys,loading',
+    'selectPasskey,securityAction,passkeys,loading,code',
   );
   state.loading.value = false;
   state.passkeys.value = [{ id: 'first' }, { id: 'second' }];
   state.selectPasskey('first');
   route.query.key = 'second';
+  await state.securityAction();
+  assert.equal(requests.length, 0);
+  state.code.value = '123456';
   const first = state.securityAction(),
     repeat = state.securityAction();
   assert.deepEqual(
@@ -86,6 +93,7 @@ test('passkey removal uses the currently displayed route and issues a single del
   requests[0].reject(Error('test outage'));
   await Promise.all([first, repeat]);
   route.query.key = 'unknown';
+  state.code.value = '123456';
   await state.securityAction();
   assert.equal(requests.length, 1);
 });
