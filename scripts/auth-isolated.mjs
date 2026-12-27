@@ -40,7 +40,7 @@ const requireBackend = createRequire(
   path.resolve('../DuoYu-Backend/server/sync/package.json'),
 );
 const { Client, Pool } = requireBackend('pg');
-const idRoot = path.resolve('../DuoYu-ID');
+import { idRoot } from './fixtures/id-root.mjs';
 await mkdir('work', { recursive: true });
 const evidence = await mkdtemp(path.resolve('work/auth-isolated-'));
 const idDist = path.join(evidence, 'admin/dist');
@@ -128,7 +128,7 @@ async function signIn(context, page, origin, loginEmail = email) {
   // Only this synthetic fixture explicitly exercises consent.
   const consent = popup.locator('#legal-accept');
   await expect(consent).not.toBeChecked();
-  await expect(consent).toHaveAccessibleName(/^我已阅读并同意\s*《服务条款》\s*和\s*《隐私政策》$/);
+  await expect(consent).toHaveAccessibleName(/^我确认已年满18周岁，已阅读并同意\s*《服务条款》\s*和\s*《隐私政策》$/);
   await consent.check();
   await popup.locator('#submit').click();
   await popup.locator('#continue').click();

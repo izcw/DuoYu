@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import WorkspaceBoard from './WorkspaceBoard.vue';
+import { defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+
+const WorkspaceBoard = defineAsyncComponent(() => import('./WorkspaceBoard.vue'));
 
 const active = defineModel<boolean>({ default: false });
 const props = withDefaults(
@@ -11,6 +12,11 @@ const emit = defineEmits<{ home: []; stepMenu: [direction: number]; step: [direc
 const workspace = ref<HTMLElement>();
 const board = ref<InstanceType<typeof WorkspaceBoard>>();
 let previous: HTMLElement | null = null;
+let pendingSearch = false;
+watch(board, (value) => {
+  if (value && active.value && pendingSearch) value.focusSearch();
+  pendingSearch = false;
+});
 
 function key(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
@@ -21,7 +27,8 @@ function key(event: KeyboardEvent) {
     event.key.toLowerCase() === 'f'
   ) {
     event.preventDefault();
-    board.value?.focusSearch();
+    if (board.value) board.value.focusSearch();
+    else if (!props.toolPage) pendingSearch = true;
     return;
   }
   const navigation =
@@ -77,10 +84,12 @@ function key(event: KeyboardEvent) {
   }
 }
 watch(() => props.label, async () => {
+  pendingSearch = false;
   await nextTick();
   if (active.value) workspace.value?.focus({ preventScroll: true });
 });
 watch(active, async (value) => {
+  pendingSearch = false;
   if (value) {
     previous =
       document.activeElement instanceof HTMLElement

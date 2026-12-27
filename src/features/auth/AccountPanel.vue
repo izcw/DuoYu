@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AccountBackups from './AccountBackups.vue';
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { browser } from 'wxt/browser';
 import { authConfig, AUTH_SESSION_KEY, type AuthView } from './config';
 import {
@@ -12,29 +12,36 @@ import {
 import ConflictCenter from '../sync/ConflictCenter.vue';
 const conflictsOpen = ref(false);
 const backups = ref<InstanceType<typeof AccountBackups>>();
-async function syncAndBackup() {
-  await backupCloudNow();
-  await backups.value?.load();
-}
-async function cloudAction(task: () => Promise<unknown>) {
-  if (busy.value) return;
-  busy.value = true;
-  error.value = '';
-  try {
-    await task();
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '同步操作失败';
-  } finally {
-    busy.value = false;
-  }
-}
 const view = ref<AuthView>({ account: null });
 const busy = ref(false),
   error = ref(''),
   imageFailed = ref(false);
+// A manual backup advances the cloud revision, even without local edits.
+// Finish it before asking the user to confirm a particular restore revision.
+const syncing = ref(false);
+const syncBlocked = computed(
+  () =>
+    busy.value ||
+    syncing.value ||
+    backups.value?.busy ||
+    backups.value?.confirming,
+);
+async function syncAndBackup() {
+  if (syncBlocked.value) return;
+  syncing.value = true;
+  error.value = '';
+  try {
+    await backupCloudNow();
+    await backups.value?.load();
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '同步操作失败';
+  } finally {
+    syncing.value = false;
+  }
+}
 let timer: ReturnType<typeof setInterval>;
 async function action(action: 'status' | 'login' | 'logout') {
-  if (busy.value) return;
+  if (busy.value || syncing.value) return;
   busy.value = true;
   error.value = '';
   try {
@@ -136,14 +143,15 @@ function accountCenter() {
           <button
             class="primary"
             type="button"
-            :disabled="busy"
-            @click="cloudAction(syncAndBackup)"
+            :disabled="syncBlocked"
+            @click="syncAndBackup"
           >
-            {{ busy ? '正在处理…' : '立即同步' }}
+            {{ syncing ? '正在处理…' : '立即同步' }}
           </button>
           <button
             v-if="syncState.conflicts"
             type="button"
+            :disabled="syncBlocked"
             @click="conflictsOpen = true"
           >
             处理同步更改（{{ syncState.conflicts }}）
@@ -157,12 +165,12 @@ function accountCenter() {
           </button>
         </div>
       </section>
-      <AccountBackups ref="backups" />
+      <AccountBackups ref="backups" :syncing="syncing" />
       <div class="account-footer">
         <button
           class="logout"
           type="button"
-          :disabled="busy"
+          :disabled="busy || syncing || backups?.busy"
           @click="action('logout')"
         >
           退出登录
@@ -201,7 +209,7 @@ function accountCenter() {
   object-fit: cover;
   flex-shrink: 0;
   background: var(--theme-panel);
-  border: 3px solid #fff;
+  border: 2px solid var(--theme-border);
   box-sizing: border-box;
 }
 .profile-info {
@@ -222,7 +230,7 @@ function accountCenter() {
   overflow-wrap: anywhere;
 }
 .account-panel button {
-  padding: 11px 16px;
+  padding: 0 16px;
   border: 0;
   border-radius: 9px;
   color: var(--theme-text);
@@ -238,11 +246,11 @@ function accountCenter() {
   background: var(--theme-hover);
 }
 .account-panel button.primary {
-  background: #111;
-  color: #fff;
+  background: var(--theme-text);
+  color: var(--theme-panel);
 }
 .account-panel button.primary:hover {
-  background: #333;
+  background: color-mix(in srgb, var(--theme-text) 88%, var(--theme-panel));
 }
 .account-panel button:disabled {
   opacity: 0.5;
@@ -254,7 +262,7 @@ function accountCenter() {
 }
 .sync-card {
   padding: 22px;
-  border: 1px solid #eaeaec;
+  border: 1px solid var(--theme-border);
   border-radius: 16px;
 }
 .sync-heading {
@@ -293,13 +301,40 @@ function accountCenter() {
   justify-content: flex-end;
 }
 .account-panel .logout {
-  color: #ad4545;
+  color: var(--theme-danger);
   background: transparent;
 }
 .account-panel .logout:hover {
-  background: #fff2f2;
+  background: color-mix(in srgb, var(--theme-danger) 10%, transparent);
 }
 .warning {
-  color: #b44a3c;
+  color: var(--theme-danger);
+}
+@media (max-width: 640px) {
+  .account-panel {
+    gap: 12px;
+  }
+  .profile-card,
+  .sync-card {
+    padding: 14px;
+    gap: 12px;
+  }
+  .profile-avatar {
+    width: 46px;
+    height: 46px;
+  }
+  .profile-info strong {
+    font-size: 16px;
+  }
+  .profile-card > button {
+    width: 100%;
+  }
+  .sync-heading {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .account-actions {
+    margin-top: 12px;
+  }
 }
 </style>

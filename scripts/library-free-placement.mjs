@@ -100,7 +100,12 @@ try {
   assert.equal(await grid.evaluate((el) => el.gridstack.engine.mode), 'float');
   async function move(id, x, y) {
     const item = page.locator(`[data-library-id="${id}"]`);
+    const handle = item.locator(id === 'free-note' ? '.note-grip' : '.cell-icon');
+    await expect(handle).toBeVisible();
+    const { x: startX, y: startY, width, height } = await handle.boundingBox();
     const box = await item.boundingBox();
+    const dx = startX + width / 2 - box.x;
+    const dy = startY + height / 2 - box.y;
     const bounds = await grid.boundingBox();
     const cw = await grid.evaluate(
       (el) => el.getBoundingClientRect().width / el.gridstack.getColumn(),
@@ -108,9 +113,9 @@ try {
     const ch = await grid.evaluate(
       (el) => el.getBoundingClientRect().height / el.gridstack.opts.maxRow,
     );
-    await page.mouse.move(box.x + 25, box.y + 20);
+    await page.mouse.move(box.x + dx, box.y + dy);
     await page.mouse.down();
-    await page.mouse.move(bounds.x + x * cw + 25, bounds.y + y * ch + 20, {
+    await page.mouse.move(bounds.x + x * cw + dx, bounds.y + y * ch + dy, {
       steps: 20,
     });
     await expect(grid).toHaveClass(/grid-guides-visible/);
@@ -140,6 +145,10 @@ try {
     await expect(item).toHaveAttribute('gs-y', String(y));
     await page.waitForTimeout(800);
   }
+  const editor = page.locator('[data-library-id="free-note"] textarea');
+  await editor.click();
+  await expect(editor).toBeFocused();
+  await editor.blur();
   await move('free-note', 4, 4);
   await move('free-link', 9, 5);
   await expect(page.locator('[data-library-id="free-note"]')).toHaveAttribute(

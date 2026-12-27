@@ -73,16 +73,14 @@ const active = computed(() =>
 );
 const legacyBlob = ref<Blob>();
 const error = ref('');
-const subscription = liveQuery(async () => ({
-  desktops: (
-    await database.preferences.where('id').startsWith(prefix).toArray()
-  ).map((p) => p.value as Desktop),
-  first: await readDesktop('default'),
-  deleted: await database.syncShadow.get(
-    'preferences:' + prefix + activeDesktop.value,
-  ),
-  mode: (await database.preferences.get('wallpaperMode'))?.value,
-})).subscribe({
+const subscription = liveQuery(async () => {
+  const [profiles, first, deleted] = await Promise.all([
+    database.preferences.where('id').startsWith(prefix).toArray(),
+    readDesktop('default'),
+    database.syncShadow.get('preferences:' + prefix + activeDesktop.value),
+  ]);
+  return { desktops: profiles.map((p) => p.value as Desktop), first, deleted };
+}).subscribe({
   next: ({ desktops, first, deleted }) => {
     if (
       activeDesktop.value !== 'default' &&
@@ -233,6 +231,7 @@ watch(
         '--desktop-wallpaper-image',
       );
       delete document.documentElement.dataset.desktopWallpaper;
+      document.documentElement.removeAttribute('data-bright-wallpaper');
     });
   },
   { flush: 'post' },

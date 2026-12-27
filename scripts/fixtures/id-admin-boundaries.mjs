@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { idRoot } from './id-root.mjs';
 
 // Only exercise the disposable local identity instance. Enumerate the actual
 // registrations so that newly added administration routes join this check.
@@ -13,10 +14,7 @@ export async function reviewAdminBoundaries({
   assert.match(origin, /^http:\/\/localhost:\d+$/);
   const routes = [];
   for (const file of ['main.go', 'management_api.go']) {
-    const source = await readFile(
-      path.resolve('../DuoYu-ID/server', file),
-      'utf8',
-    );
+    const source = await readFile(path.join(idRoot, 'server', file), 'utf8');
     for (const [, method, pattern] of source.matchAll(
       /m\.HandleFunc\("(\w+) (\/api\/admin\/[^"]+)"/g,
     )) {

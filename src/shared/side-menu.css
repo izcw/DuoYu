@@ -87,7 +87,8 @@
   padding: 8px;
   box-sizing: border-box;
   border-radius: 16px;
-  color: #efefed;
+  color: var(--theme-text);
+  background: color-mix(in srgb, var(--theme-panel) 94%, transparent);
   outline: none;
 }
 

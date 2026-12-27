@@ -4,7 +4,15 @@
   --theme-panel: #fff;
   --theme-control: #f5f5f7;
   --theme-hover: #ededf1;
+  --theme-border: #e1e1e7;
+  --theme-danger: #a43129;
+  --theme-success: #376748;
+  --theme-focus: #276cbd;
+  --theme-scrollbar: #a3a3ae;
+  --motion-enter: cubic-bezier(0.2, 0.75, 0.25, 1);
   --theme-icon-filter: brightness(0);
+  --wall-ink: var(--theme-text);
+  --wall-icon-filter: var(--theme-icon-filter);
   --workspace-scrim: rgb(255 255 255 / 14%);
   --glass-tint-start: 250 249 255;
   --glass-tint-end: 184 181 196;
@@ -55,10 +63,34 @@
   --theme-panel: #202023;
   --theme-control: #323236;
   --theme-hover: #414147;
+  --theme-border: #46464d;
+  --theme-danger: #ff9b90;
+  --theme-success: #92d5af;
+  --theme-focus: #91c4ff;
+  --theme-scrollbar: #73737e;
   --theme-icon-filter: brightness(0) invert(1);
   --workspace-scrim: rgb(0 0 0 / 44%);
   --glass-tint-start: 55 54 62;
   --glass-tint-end: 26 25 32;
   --glass-alpha-start: 0.56;
   --glass-alpha-end: 0.42;
+}
+
+:root:is(
+    [data-wallpaper-preview='ready'],
+    [data-desktop-wallpaper='ready']
+  ):not([data-bright-wallpaper]) {
+  --wall-ink: #fff;
+  --wall-icon-filter: brightness(0) invert(1);
+}
+
+/* Keep text legible even when the wallpaper is the opposite of the selected theme. */
+:root:is([data-wallpaper-preview='ready'], [data-desktop-wallpaper='ready']) {
+  --workspace-scrim: rgb(248 249 252 / 68%);
+}
+:root[data-fallback-theme='dark']:is(
+    [data-wallpaper-preview='ready'],
+    [data-desktop-wallpaper='ready']
+  ) {
+  --workspace-scrim: rgb(10 11 15 / 70%);
 }

@@ -26,7 +26,7 @@ const limits = computed(() => sizeLimits(props.item.kind, props.item.widgetSize)
 const rows = computed(() => Math.min(props.maxRows || 9, limits.value.maxHeight));
 const columns = computed(() => limits.value.maxWidth);
 const menuWidth = computed(() =>
-  Math.max(244, columns.value * 24 + (columns.value - 1) * 4 + 30),
+  Math.min(viewport.innerWidth - 16, Math.max(244, columns.value * 28 + 26)),
 );
 const cells = computed(() =>
   Array.from({ length: columns.value * rows.value }, (_, i) => ({
@@ -66,6 +66,7 @@ onUnmounted(() => {
           Math.max(8, Math.min(x, viewport.innerWidth - menuWidth - 8)) + 'px',
         top: Math.max(8, Math.min(y, viewport.innerHeight - 356)) + 'px',
       }"
+      @wheel.stop
       @keydown.esc.stop="close"
       @contextmenu.prevent.stop
       @pointerdown.stop
@@ -86,7 +87,7 @@ onUnmounted(() => {
       </div>
       <div
         class="size-picker"
-        :style="{ gridTemplateColumns: `repeat(${columns}, 24px)` }"
+        :style="{ gridTemplateColumns: `repeat(${columns}, minmax(0, 24px))` }"
         aria-label="选择网格尺寸"
         @mouseleave="preview = undefined"
         @focusout="preview = undefined"
@@ -132,7 +133,11 @@ onUnmounted(() => {
   box-sizing: border-box;
   padding: 14px;
   border-radius: 20px;
-  color: #efefed;
+  color: var(--theme-text);
+  background: color-mix(in srgb, var(--theme-panel) 94%, transparent);
+  max-height: calc(100svh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
   outline: none;
 }
 header {
@@ -167,20 +172,20 @@ header button {
 }
 .size-picker button {
   box-sizing: border-box;
-  width: 24px;
+  width: 100%;
   height: 24px;
   min-width: 0;
   min-height: 0;
   aspect-ratio: 1;
   padding: 0;
-  border: 1px solid rgb(239 239 237 / 20%);
+  border: 1px solid var(--theme-border);
   border-radius: 4px;
-  background: rgb(239 239 237 / 7%);
+  background: var(--theme-control);
   cursor: pointer;
 }
 .size-picker button.preview {
-  background: rgb(239 239 237 / 35%);
-  border-color: rgb(239 239 237 / 50%);
+  background: color-mix(in srgb, var(--theme-focus) 18%, var(--theme-panel));
+  border-color: var(--theme-focus);
 }
 .size-picker button.current {
   background: #3294e8;
@@ -191,7 +196,7 @@ header button {
     linear-gradient(rgb(239 239 237 / 28%), rgb(239 239 237 / 28%)), #3294e8;
 }
 .size-picker button:focus-visible {
-  outline: 2px solid #efefed;
+  outline: 2px solid var(--theme-focus);
   outline-offset: 1px;
 }
 .size-picker button:disabled {

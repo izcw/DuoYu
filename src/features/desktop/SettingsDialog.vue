@@ -34,7 +34,7 @@ watch(settingsOpen, async (open) => {
   }
 }, { immediate: true });
 async function run(task: () => Promise<unknown>, success = '') {
-  if (busy.value || !requireAccount()) return;
+  if (busy.value) return;
   busy.value = true;
   error.value = '';
   message.value = '';
@@ -47,9 +47,13 @@ async function run(task: () => Promise<unknown>, success = '') {
     busy.value = false;
   }
 }
+// Export only reads the current desktop. Settings and imports still require sign-in.
+function changePreference(task: () => Promise<unknown>) {
+  if (requireAccount()) void run(task);
+}
 function saveLayout(layout: string) {
   const value = layout === 'auto';
-  void run(async () => {
+  changePreference(async () => {
     accountStorage.setItem(
       'duoyu-layout-' + settingsPage.value,
       value ? 'auto' : 'free',
@@ -112,7 +116,7 @@ function saveLayout(layout: string) {
             ]"
             @update:model-value="
               (value) =>
-                run(async () => {
+                changePreference(async () => {
                   await setSyncPreference('glassMode', value);
                   glass = value;
                 })
@@ -160,7 +164,7 @@ h3 {
   justify-content: space-between;
   gap: 20px;
   padding: 22px;
-  border: 1px solid #eaeaec;
+  border: 1px solid var(--theme-border);
   border-radius: 14px;
   margin-bottom: 16px;
 }
@@ -187,13 +191,14 @@ select {
   border-radius: 10px;
   font-size: 13px;
   cursor: pointer;
-  padding: 12px 16px;
+  padding: 0 16px;
+  color: var(--theme-text);
   background: var(--theme-control);
   flex-shrink: 0;
 }
 .setting-row button.primary {
-  background: #000;
-  color: #fff;
+  background: var(--theme-text);
+  color: var(--theme-panel);
 }
 button:disabled,
 select:disabled {
@@ -201,16 +206,18 @@ select:disabled {
   cursor: wait;
 }
 .error {
-  color: #b33b32;
+  color: var(--theme-danger);
 }
 .status {
-  color: #52725a;
+  color: var(--theme-success);
 }
 @media (max-width: 640px) {
+  h3 { margin-bottom: 12px; font-size: 16px; }
   .setting-row {
     align-items: flex-start;
     flex-direction: column;
     gap: 12px;
+    padding: 14px;
   }
 }
 </style>

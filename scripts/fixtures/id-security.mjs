@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { idRoot } from './id-root.mjs';
 import { expect } from '@playwright/test';
 
 // Synthetic email challenges exercise validation without requesting mail. CDP's
@@ -16,9 +17,7 @@ export async function reviewIdentitySecurity({
   fixtureSecret,
   evidence,
 }) {
-  const requireID = createRequire(
-    path.resolve('../DuoYu-ID/admin/package.json'),
-  );
+  const requireID = createRequire(path.join(idRoot, 'admin/package.json'));
   const jsQR = requireID('jsqr'),
     { PNG } = requireID('pngjs');
   const page = await context.newPage();
@@ -62,48 +61,93 @@ export async function reviewIdentitySecurity({
     await expect(
       page.getByRole('heading', { name: '账号与安全', exact: true }),
     ).toBeVisible();
-    await page.route('**/api/me/authenticator', route => route.fulfill({
-      status: 503, contentType: 'application/json', body: '{"msg":"test outage"}',
-    }), { times: 1 });
+    await page.route(
+      '**/api/me/authenticator',
+      (route) =>
+        route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: '{"msg":"test outage"}',
+        }),
+      { times: 1 },
+    );
     await page.goto(origin + '/#/account/security?action=authenticator');
-    await expect(page.getByRole('button', { name: '重新读取状态' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '验证邮箱并继续' })).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: '重新读取状态' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: '验证邮箱并继续' }),
+    ).toHaveCount(0);
     await page.getByRole('button', { name: '重新读取状态' }).click();
-    await expect(page.getByRole('button', { name: '验证邮箱并继续' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: '验证邮箱并继续' }),
+    ).toBeVisible();
     await page.goto(origin + '/#/account/profile');
-    results.push({flow:'authenticator status failure blocks enrollment until a successful retry',passed:true});
+    results.push({
+      flow: 'authenticator status failure blocks enrollment until a successful retry',
+      passed: true,
+    });
     const cdp = await context.newCDPSession(page);
     await cdp.send('WebAuthn.enable');
-    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
-      options: {
-        protocol: 'ctap2',
-        transport: 'internal',
-        hasResidentKey: true,
-        hasUserVerification: true,
-        isUserVerified: true,
-        automaticPresenceSimulation: true,
+    const { authenticatorId } = await cdp.send(
+      'WebAuthn.addVirtualAuthenticator',
+      {
+        options: {
+          protocol: 'ctap2',
+          transport: 'internal',
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+          automaticPresenceSimulation: true,
+        },
       },
-    });
+    );
     await seed('login');
     await page.getByRole('button', { name: '添加手机', exact: true }).click();
     await page.getByPlaceholder('6 位验证码', { exact: true }).click();
     await page.getByPlaceholder('6 位验证码', { exact: true }).fill('123456');
     // Fill the last slots after begin returned, before the signed finish arrives.
-    await page.route('**/api/me/passkeys/finish', async route => {
-      await db.query("INSERT INTO passkeys(id,user_id,name,credential) SELECT 'cap-fixture-'||n,$1,'fixture','{}'::jsonb FROM generate_series(1,10) n", [userId]);
-      await route.continue();
-    }, { times: 1 });
+    await page.route(
+      '**/api/me/passkeys/finish',
+      async (route) => {
+        await db.query(
+          "INSERT INTO passkeys(id,user_id,name,credential) SELECT 'cap-fixture-'||n,$1,'fixture','{}'::jsonb FROM generate_series(1,10) n",
+          [userId],
+        );
+        await route.continue();
+      },
+      { times: 1 },
+    );
     const [full] = await Promise.all([
-      page.waitForResponse(r => r.url().endsWith('/api/me/passkeys/finish')),
+      page.waitForResponse((r) => r.url().endsWith('/api/me/passkeys/finish')),
       page.getByRole('button', { name: '继续', exact: true }).click(),
     ]);
     assert.equal(full.status(), 409);
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM passkeys WHERE user_id=$1',[userId])).rows[0].n,10);
-    await db.query("DELETE FROM passkeys WHERE user_id=$1 AND id LIKE 'cap-fixture-%'",[userId]);
-    for (const credential of (await cdp.send('WebAuthn.getCredentials',{authenticatorId})).credentials)
-      await cdp.send('WebAuthn.removeCredential',{authenticatorId,credentialId:credential.credentialId});
+    assert.equal(
+      (
+        await db.query(
+          'SELECT count(*)::int AS n FROM passkeys WHERE user_id=$1',
+          [userId],
+        )
+      ).rows[0].n,
+      10,
+    );
+    await db.query(
+      "DELETE FROM passkeys WHERE user_id=$1 AND id LIKE 'cap-fixture-%'",
+      [userId],
+    );
+    for (const credential of (
+      await cdp.send('WebAuthn.getCredentials', { authenticatorId })
+    ).credentials)
+      await cdp.send('WebAuthn.removeCredential', {
+        authenticatorId,
+        credentialId: credential.credentialId,
+      });
     await seed('login');
-    results.push({flow:'concurrent enrollment reaches cap before signed registration finishes',passed:true});
+    results.push({
+      flow: 'concurrent enrollment reaches cap before signed registration finishes',
+      passed: true,
+    });
     const [registered] = await Promise.all([
       page.waitForResponse((r) => r.url().endsWith('/api/me/passkeys/finish')),
       page.getByRole('button', { name: '继续', exact: true }).click(),
@@ -123,16 +167,30 @@ export async function reviewIdentitySecurity({
 
     await login.goto(origin + '/login');
     await consent(login);
-    await login.route('**/api/auth/qr/*/poll', route => route.fulfill({status:503,contentType:'application/json',body:'{"msg":"test outage"}'}),{times:1});
+    await login.route(
+      '**/api/auth/qr/*/poll',
+      (route) =>
+        route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: '{"msg":"test outage"}',
+        }),
+      { times: 1 },
+    );
     const [created] = await Promise.all([
       login.waitForResponse((r) => r.url().endsWith('/api/auth/qr')),
       login.locator('#qr-open').click(),
     ]);
     assert.equal(created.status(), 200);
     const qr = (await created.json()).data;
-    await expect(login.locator('#qr-status')).toHaveText('连接暂时中断，正在重试');
+    await expect(login.locator('#qr-status')).toHaveText(
+      '连接暂时中断，正在重试',
+    );
     await expect(login.locator('#qr-status')).toContainText('系统相机扫码');
-    results.push({flow:'desktop retries a transient 503 and keeps the original QR',passed:true});
+    results.push({
+      flow: 'desktop retries a transient 503 and keeps the original QR',
+      passed: true,
+    });
     const scan = new URL(qrData(qr.image));
     assert.equal(scan.origin, origin);
     assert.equal(scan.pathname, '/scan');
@@ -141,20 +199,38 @@ export async function reviewIdentitySecurity({
     await expect(page.locator('#label')).toHaveText(qr.label);
     await expect(page.locator('#approve')).not.toBeVisible();
     await consent(page);
-    const saved = (await db.query('SELECT credential FROM passkeys WHERE id=$1',[credentials[0].id])).rows[0].credential;
+    const saved = (
+      await db.query('SELECT credential FROM passkeys WHERE id=$1', [
+        credentials[0].id,
+      ])
+    ).rows[0].credential;
     await db.query(`CREATE FUNCTION fail_security_session() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'fixture'; END$$;
       CREATE TRIGGER fail_security_session BEFORE INSERT ON sessions FOR EACH ROW EXECUTE FUNCTION fail_security_session()`);
     try {
       const [failed] = await Promise.all([
-        page.waitForResponse(r => r.url().endsWith('/api/auth/passkey/finish')),
+        page.waitForResponse((r) =>
+          r.url().endsWith('/api/auth/passkey/finish'),
+        ),
         page.locator('#verify').click(),
       ]);
-      assert.ok(failed.status()>=500);
-      assert.deepEqual((await db.query('SELECT credential FROM passkeys WHERE id=$1',[credentials[0].id])).rows[0].credential,saved);
+      assert.ok(failed.status() >= 500);
+      assert.deepEqual(
+        (
+          await db.query('SELECT credential FROM passkeys WHERE id=$1', [
+            credentials[0].id,
+          ])
+        ).rows[0].credential,
+        saved,
+      );
     } finally {
-      await db.query('DROP TRIGGER fail_security_session ON sessions; DROP FUNCTION fail_security_session()');
+      await db.query(
+        'DROP TRIGGER fail_security_session ON sessions; DROP FUNCTION fail_security_session()',
+      );
     }
-    results.push({flow:'failed session insertion rolls back the signed passkey counter update',passed:true});
+    results.push({
+      flow: 'failed session insertion rolls back the signed passkey counter update',
+      passed: true,
+    });
     const [verified] = await Promise.all([
       page.waitForResponse((r) => r.url().endsWith('/api/auth/passkey/finish')),
       page.locator('#verify').click(),

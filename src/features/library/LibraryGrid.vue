@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { requireAccount, vAccountEdit, vAccountDrag } from '../auth/edit-access';
 import { guestMode } from '../../shared/storage/account';
-import { computed, onUnmounted, ref, watch, nextTick } from 'vue';
+import { computed, ref, watch, nextTick } from 'vue';
 import { useGridSelection } from '../../shared/useGridSelection';
 import { useWidgetGrid } from '../../shared/useWidgetGrid';
 import type { GridStack, GridItemHTMLElement } from 'gridstack';
@@ -15,6 +15,7 @@ import WorkspaceFavicon from '../workspace/WorkspaceFavicon.vue';
 import { beginPageDrag, pageDragActive } from './page-drag';
 import {
   FOLDER_DIALOG_COLUMNS,
+  folderDialogWidth,
   FOLDER_DIALOG_ROWS,
   DESKTOP_ICON_SIZE,
   DESKTOP_GRID_CELL_WIDTH,
@@ -52,8 +53,19 @@ const dragging = ref('');
 const target = ref('');
 const intent = ref<'sort' | 'merge'>('sort');
 const folder = computed(() => props.all.find((i) => i.id === expanded.value));
-const children = (id: string) => props.all.filter((i) => i.parent === id).sort((a,b)=>a.order-b.order || a.id.localeCompare(b.id));
-const expandedLinks = computed(() => children(expanded.value));
+const folderContents = computed(() => {
+  const groups = new Map<string, LibraryItem[]>();
+  for (const item of props.all) {
+    if (!item.parent) continue;
+    const group = groups.get(item.parent);
+    if (group) group.push(item);
+    else groups.set(item.parent, [item]);
+  }
+  for (const group of groups.values())
+    group.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  return groups;
+});
+const expandedLinks = computed(() => folderContents.value.get(expanded.value) ?? []);
 const pageCount = computed(() =>
   Math.max(
     1,
@@ -72,43 +84,68 @@ const size = (item: LibraryItem) =>
     item.kind,item.widgetSize,
   );
 // Keep each icon and caption together; a vertical run meets both outer edges.
-function linkOffset(item: LibraryItem) {
-  const current = layout.value.items.find((entry) => entry.item.id === item.id);
-  if (!current) return 0;
-  const column = layout.value.items.filter(
-    (entry) =>
-      entry.item.kind === 'link' &&
-      entry.x === current.x &&
-      size(entry.item).width === size(item).width,
-  );
-  let top = current.y;
-  let bottom = current.y + size(item).height;
-  let neighbor;
-  while (
-    (neighbor = column.find(
-      (entry) => entry.y + size(entry.item).height === top,
-    ))
-  )
-    top = neighbor.y;
-  while ((neighbor = column.find((entry) => entry.y === bottom)))
-    bottom += size(neighbor.item).height;
-  const own = size(item);
-  const travel = bottom - top - own.height;
-  const slack = Math.max(
-    0,
-    own.height * DESKTOP_GRID_CELL_HEIGHT -
-      16 -
-      20 -
-      DESKTOP_ICON_SIZE * Math.min(own.width, own.height),
-  );
-  return travel ? (slack * (current.y - top)) / travel : 0;
-}
+const linkOffsets = computed(() => {
+  const offsets = new Map<string, number>();
+  type Link = { id: string; y: number; width: number; height: number };
+  const columns = new Map<string, Link[]>();
+  for (const { item, x, y } of layout.value.items) {
+    if (item.kind !== 'link') continue;
+    const { width, height } = size(item);
+    const key = x + ':' + width;
+    const column = columns.get(key) ?? [];
+    column.push({ id: item.id, y, width, height });
+    columns.set(key, column);
+  }
+  for (const column of columns.values()) {
+    column.sort((a, b) => a.y - b.y);
+    for (let start = 0; start < column.length;) {
+      const top = column[start]!.y;
+      let bottom = top;
+      let end = start;
+      while (end < column.length && column[end]!.y === bottom)
+        bottom += column[end++]!.height;
+      for (let i = start; i < end; i++) {
+        const { id, y, width, height } = column[i]!;
+        const travel = bottom - top - height;
+        const slack = Math.max(
+          0,
+          height * DESKTOP_GRID_CELL_HEIGHT - 36 -
+            DESKTOP_ICON_SIZE * Math.min(width, height),
+        );
+        if (travel) offsets.set(id, (slack * (y - top)) / travel);
+      }
+      start = end;
+    }
+  }
+  return offsets;
+});
+// Small windows reflow the view only. The saved 16-column layout remains the
+// source of truth for desktop editing, syncing and moving between screens.
+const narrowColumns = ref(0);
+const originalLayout = ref(false);
+const reflow = computed(() => !!narrowColumns.value && !originalLayout.value);
 const resizePreview = ref<{ id: string; width: number; height: number }>();
 // Content follows the live GridStack dimensions; persisted geometry still owns packing.
-const displaySize = (item: LibraryItem) =>
-  resizePreview.value?.id === item.id ? resizePreview.value : size(item);
+function displaySize(item: LibraryItem, dimensions: ReturnType<typeof size>) {
+  if (resizePreview.value?.id === item.id) return resizePreview.value;
+  if (!reflow.value) return dimensions;
+  const columns = Math.min(narrowColumns.value, dimensions.width);
+  if (item.kind !== 'folder') return { ...dimensions, width: columns };
+  // Keep the same preview entries when a narrower screen requires more rows.
+  const count = Math.min(folderContents.value.get(item.id)?.length ?? 0,
+    dimensions.width * dimensions.height);
+  const width = Math.min(columns, Math.max(3, count));
+  return { width, height: Math.max(1, Math.ceil(count / width)) };
+}
 // Each collection page owns one bounded grid. Keep overflow records in storage.
 const layout = computed(() => layoutLibraryItems(props.items, props.rows));
+const folderStrip = computed(() =>
+  reflow.value && layout.value.items.every(({ item }) => item.kind === 'folder'),
+);
+const visibleItems = computed(() => layout.value.items.map(({ item, x, y }) => {
+  const dimensions = size(item);
+  return { item, x, y, dimensions, display: displaySize(item, dimensions) };
+}));
 watch(
   () => layout.value.overflow,
   (count) => {
@@ -138,10 +175,13 @@ function syncGrid(grid: GridStack) {
   syncing = true;
   grid.batchUpdate();
   grid.removeAll(false, false);
+  const cards = new Map<string, HTMLElement>();
+  for (const el of gridElement.value?.children ?? []) {
+    if (el instanceof HTMLElement && el.dataset.libraryId)
+      cards.set(el.dataset.libraryId, el);
+  }
   for (const { item, x, y } of layout.value.items) {
-    const el = gridElement.value?.querySelector<HTMLElement>(
-      `[gs-id="${CSS.escape(item.id)}"]`,
-    );
+    const el = cards.get(item.id);
     if (!el) continue;
     const dimensions = size(item);
     const limits = sizeLimits(item.kind, item.widgetSize);
@@ -162,20 +202,25 @@ function syncGrid(grid: GridStack) {
   }
   grid.batchUpdate(false);
   grid.mode(props.automatic ? 'top' : 'float');
-  grid.enableMove(!guestMode && !props.disabled);
-  grid.enableResize(!guestMode && !props.disabled);
+  updateGridEditing(grid);
   syncing = false;
   selection.refresh();
 }
 async function saveGrid(grid: GridStack) {
   if (guestMode || syncing || props.preview || props.disabled) return;
-  const nodes = grid.engine.nodes.map((n) => ({
+  const previous = new Map(props.items.map((item) => [item.id, item]));
+  const nodes = grid.engine.nodes.filter((n) => {
+    const item = previous.get(n.id!);
+    return item && (item.gridX !== n.x || item.gridY !== n.y ||
+      item.width !== n.w || item.height !== n.h);
+  }).map((n) => ({
     id: n.id!,
     x: n.x!,
     y: n.y!,
     w: n.w!,
     h: n.h!,
   }));
+  if (!nodes.length) return;
   try {
     await database.transaction('rw', database.libraryItems, async () => {
       for (const n of nodes)
@@ -221,12 +266,18 @@ async function chooseSize(width: number, height: number) {
 }
 watch(
   () => props.items,
-  () => {
-    itemMenu.value = undefined;
+  (items) => {
+    const menu = itemMenu.value;
+    if (!menu || menu.item.parent) return;
+    // A resize write may finish just after the context menu has opened.
+    const current = items.find((i) => i.id === menu.item.id);
+    if (current) menu.item = current;
+    else itemMenu.value = undefined;
   },
 );
 
 function cellAt(x: number, y: number) {
+  if (reflow.value) return;
   const rect = gridElement.value?.getBoundingClientRect();
   if (!rect || x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return;
   return {
@@ -251,7 +302,7 @@ function placement(
         y + height <= n.y! ||
         y >= n.y! + n.h!,
     );
-  let start = cell
+  const start = cell
     ? Math.min(props.rows - height, cell.row) * DESKTOP_GRID_COLUMNS +
       Math.min(DESKTOP_GRID_COLUMNS - width, cell.column)
     : Math.max(
@@ -278,11 +329,10 @@ function placement(
             Math.floor(start / DESKTOP_GRID_COLUMNS),
         ),
     );
-  const slot = slots.find(
-    (i) =>
-      (cell || i >= start) &&
-      fits(i % DESKTOP_GRID_COLUMNS, Math.floor(i / DESKTOP_GRID_COLUMNS)),
-  );
+  // After the last occupied row, wrap to earlier gaps before declaring the page full.
+  const slot = slots
+    .map((i) => cell ? i : (i + start) % slots.length)
+    .find((i) => fits(i % DESKTOP_GRID_COLUMNS, Math.floor(i / DESKTOP_GRID_COLUMNS)));
   if (slot == null)
     throw new Error('当前页面没有足够的空位，请调整布局或切换页面');
   return {
@@ -325,6 +375,11 @@ async function renameFolder() {
 }
 let lastFolderWheel = 0;
 function wheelFolder(event: WheelEvent) {
+  const viewport = (event.currentTarget as HTMLElement).querySelector('.folder-icon-grid');
+  if (viewport && (event.deltaY < 0
+    ? viewport.scrollTop > 1
+    : viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1)) return;
+  event.preventDefault();
   if (!event.deltaY || performance.now() - lastFolderWheel < 300) return;
   lastFolderWheel = performance.now();
   folderPage.value = Math.max(
@@ -357,6 +412,7 @@ function folderEntry(id: string, rect: DOMRect, x: number, y: number) {
 }
 let dragBounds: { item: LibraryItem; rect: DOMRect }[] = [];
 function captureDragBounds() {
+  if (reflow.value || guestMode || props.disabled) return;
   dragBounds = props.items.flatMap((entry) => {
     const tile = gridElement.value?.querySelector<HTMLElement>(
       `[gs-id="${CSS.escape(entry.id)}"]`,
@@ -381,6 +437,14 @@ const { getGrid } = useWidgetGrid(gridElement, gridContainer, {
       ? 1
       : 3,
   fitViewport: true,
+  onViewport(width, height) {
+    if (props.preview || !width) return;
+    const space = gridContainer.value?.parentElement?.clientHeight ?? height;
+    const shortHome = props.alignment === 'end' && space > 0 && space < 352;
+    narrowColumns.value = width < 1040 || shortHome
+      ? Math.min(DESKTOP_GRID_COLUMNS, Math.max(3, Math.floor(width / 68))) : 0;
+    if (!narrowColumns.value) originalLayout.value = false;
+  },
   cellWidth: DESKTOP_GRID_CELL_WIDTH,
   cellHeight: DESKTOP_GRID_CELL_HEIGHT,
   margin: 8,
@@ -480,19 +544,41 @@ const { getGrid } = useWidgetGrid(gridElement, gridContainer, {
 });
 const selection = useGridSelection(gridContainer, gridElement, {
   getGrid,
-  disabled: () => guestMode || props.disabled || !!expanded.value || !!itemMenu.value,
+  disabled: () => guestMode || props.disabled || reflow.value || !!expanded.value || !!itemMenu.value,
   save: saveGrid,
   error: (message) => emit('error', message),
 });
 const { marquee, locked: selectionLocked } = selection;
+function updateGridEditing(grid: GridStack) {
+  const editable = !guestMode && !props.disabled && !reflow.value;
+  grid.enableMove(editable);
+  grid.enableResize(editable);
+}
+watch(reflow, () => {
+  selection.clear();
+  const grid = getGrid();
+  if (grid) updateGridEditing(grid);
+  gridContainer.value?.scrollTo(0, 0);
+}, { flush: 'post' });
+// Opening an editor only changes interaction, not the saved geometry.
+watch(
+  () => props.disabled,
+  () => {
+    const grid = getGrid();
+    if (grid) {
+      updateGridEditing(grid);
+      if (props.disabled) selection.refresh();
+    }
+  },
+);
 watch(
   () =>
-    [
-      props.disabled,
-      ...props.items.map((i) =>
-        [i.id, i.order, i.width, i.height, i.gridX, i.gridY].join(':'),
-      ),
-    ].join('|'),
+    JSON.stringify(
+      props.items.map((item) => [
+        item.id, item.kind, item.order, item.width, item.height,
+        item.gridX, item.gridY, item.widgetSize,
+      ]),
+    ),
   async () => {
     await nextTick();
     const grid = getGrid();
@@ -566,8 +652,28 @@ async function keyboardResize(event: KeyboardEvent, item: LibraryItem) {
   }
 }
 const today = ref(new Date());
-const timer = setInterval(() => (today.value = new Date()), 60000);
-onUnmounted(() => clearInterval(timer));
+watch(
+  () => props.items.some((item) => item.widget === 'calendar'),
+  (hasCalendar, _, cleanup) => {
+    if (!hasCalendar) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function updateDate() {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const now = new Date();
+      today.value = now;
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = setTimeout(updateDate, midnight.getTime() - now.getTime());
+    }
+    updateDate();
+    document.addEventListener('visibilitychange', updateDate);
+    cleanup(() => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', updateDate);
+    });
+  },
+  { immediate: true },
+);
 const monthDays = computed(() =>
   new Date(today.value.getFullYear(), today.value.getMonth() + 1, 0).getDate(),
 );
@@ -589,13 +695,34 @@ async function note(event: Event, id: string) {
 }
 </script>
 <template>
+  <div v-if="narrowColumns && !guestMode" class="grid-view-switch">
+    <button
+      type="button"
+      :aria-pressed="originalLayout"
+      title="使用原始 16 列布局拖动图标和调整大小"
+      @click="originalLayout = !originalLayout"
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true" width="14" height="14" fill="none" stroke="currentColor">
+        <rect x="1.5" y="1.5" width="13" height="13" rx="3" />
+        <path d="M1.5 7.5h13M7.5 1.5v13" />
+      </svg>
+      {{ originalLayout ? '返回自适应布局' : '调整原始布局' }}
+    </button>
+  </div>
   <div
     ref="gridContainer"
     class="library-grid-container"
-    :class="{ 'library-preview': preview, 'selection-locked': selectionLocked }"
+    :class="{
+      'library-preview': preview,
+      'selection-locked': selectionLocked,
+      'is-reflow': reflow,
+      'folder-strip': folderStrip,
+      'is-original': narrowColumns && originalLayout,
+    }"
     :inert="preview || undefined"
     :style="{
       justifyContent: alignment === 'end' ? 'flex-end' : 'center',
+      '--compact-columns': narrowColumns || undefined,
       '--desktop-icon-size': DESKTOP_ICON_SIZE + 'px',
       '--grid-natural-height': rows * DESKTOP_GRID_CELL_HEIGHT + 'px',
       '--grid-aspect': (DESKTOP_GRID_COLUMNS * DESKTOP_GRID_CELL_WIDTH) / (rows * DESKTOP_GRID_CELL_HEIGHT),
@@ -616,7 +743,7 @@ async function note(event: Event, id: string) {
         <span v-for="cell in DESKTOP_GRID_COLUMNS * rows" :key="cell" />
       </div>
       <article
-        v-for="{ item } in layout.items"
+        v-for="{ item, x, y, dimensions, display } in visibleItems"
         :key="item.id"
         class="grid-stack-item"
         :class="{
@@ -626,19 +753,27 @@ async function note(event: Event, id: string) {
         :gs-id="item.id"
         :gs-no-move="false"
         :gs-no-resize="false"
-        :gs-w="size(item).width"
-        :gs-h="size(item).height"
+        :gs-w="dimensions.width"
+        :gs-h="dimensions.height"
         v-account-drag :data-library-id="item.id"
-        :style="
-          item.kind === 'link'
-            ? {
-                '--cell-icon-size': `${DESKTOP_ICON_SIZE * Math.min(size(item).width, size(item).height)}px`,
-                '--link-content-offset': `${linkOffset(item)}px`,
-              }
-            : undefined
-        "
-        :data-width="size(item).width"
-        :data-height="size(item).height"
+        :style="{
+          '--cell-icon-size': item.kind === 'link'
+            ? (reflow ? 48 : DESKTOP_ICON_SIZE) * Math.min(display.width, display.height) + 'px'
+            : undefined,
+          '--link-content-offset': item.kind === 'link' && !reflow
+            ? (linkOffsets.get(item.id) ?? 0) + 'px' : undefined,
+          gridColumn: reflow
+            ? (narrowColumns <= 4 && display.width >= 3 && item.kind !== 'link'
+              ? '1 / -1'
+              : 'span ' + display.width)
+            : undefined,
+          gridRow: reflow ? 'span ' + display.height : undefined,
+          '--folder-width': folderStrip ? display.width * 84 + 'px' : undefined,
+          '--folder-height': folderStrip ? display.height * 94 + 'px' : undefined,
+          order: reflow ? y * DESKTOP_GRID_COLUMNS + x : undefined,
+        }"
+        :data-width="dimensions.width"
+        :data-height="dimensions.height"
         draggable="false"
         @contextmenu.prevent.stop="showItemMenu($event, item)"
         @dragover.stop="over($event, item)"
@@ -674,31 +809,36 @@ async function note(event: Event, id: string) {
             ></button>
             <div
               class="folder-cells"
-              :data-columns="displaySize(item).width"
-              :data-rows="displaySize(item).height"
+              :data-columns="display.width"
+              :data-rows="display.height"
               :style="{
                 gridTemplateColumns: '1fr',
                 gridTemplateRows: '1fr',
               }"
             >
               <FolderPreviewIcons
-                :items="children(item.id)"
-                :columns="displaySize(item).width"
-                :rows="displaySize(item).height"
+                :items="folderContents.get(item.id) ?? []"
+                :columns="display.width"
+                :rows="display.height"
                 :disabled="disabled"
                 @open="emit('open', $event)"
                 @error="emit('error', $event)"
               />
             </div>
           </template>
-          <div v-else class="cell-widget">
+          <div
+            v-else
+            class="cell-widget"
+            :data-widget="item.widget"
+            :class="{ 'single-row': display.height === 1, 'single-column': display.width === 1 }"
+          >
             <template v-if="item.widget === 'calendar'"
               ><header>
                 {{ today.getFullYear() }}年{{ today.getMonth() + 1 }}月
               </header>
               <div
                 v-if="
-                  displaySize(item).width > 1 && displaySize(item).height > 1
+                  display.width > 1 && display.height > 1
                 "
                 class="calendar"
               >
@@ -721,7 +861,13 @@ async function note(event: Event, id: string) {
               ><small>示例天气</small></template
             >
             <template v-else
-              ><header>{{ item.name }}</header>
+              ><header v-if="display.height > 1">{{ item.name }}</header>
+              <span
+                v-else-if="display.width > 1 && !preview && !guestMode && !reflow"
+                class="note-grip"
+                aria-hidden="true"
+                title="拖动便签"
+              ></span>
               <textarea
                 :value="item.text"
                 :aria-label="item.name"
@@ -749,7 +895,7 @@ async function note(event: Event, id: string) {
             </button>
           </div>
           <button
-            v-if="!preview" v-account-edit
+            v-if="!preview && !reflow" v-account-edit
             class="cell-resize"
             :aria-label="'调整大小 ' + item.name"
             title="拖动调整大小，也可用方向键"
@@ -814,6 +960,7 @@ async function note(event: Event, id: string) {
   />
   <BaseDialog
     :open="!!folder"
+    :width="folderDialogWidth(expandedLinks.length)"
     folder
     :title="folder?.name || '文件夹'"
     @update:open="expanded = ''"
@@ -841,7 +988,7 @@ async function note(event: Event, id: string) {
         {{ folder?.name }}
       </button>
     </template>
-    <div class="expanded-folder" @wheel.stop.prevent="wheelFolder">
+    <div class="expanded-folder" @wheel.stop="wheelFolder">
       <FolderIconGrid
         :items="expandedLinks"
         :columns="FOLDER_DIALOG_COLUMNS"
@@ -919,6 +1066,96 @@ async function note(event: Event, id: string) {
   width: 100%;
   height: 100%;
   overflow: hidden;
+}
+.grid-view-switch {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 32px;
+}
+.grid-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 16px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--theme-control) 94%, transparent);
+  box-shadow: inset 0 0 0 1px var(--theme-border);
+  color: var(--theme-text);
+  transition: background 150ms ease;
+}
+.grid-view-switch button:hover {
+  background: var(--theme-hover);
+}
+.library-grid-container:is(.is-reflow, .is-original) {
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+  justify-content: safe center !important;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.grid-view-switch + .library-grid-container {
+  height: calc(100% - 32px) !important;
+}
+.is-original {
+  align-items: flex-start;
+}
+.is-original > .library-cell-grid,
+.is-reflow > .library-cell-grid {
+  transform: none !important;
+  margin: 0 !important;
+}
+.is-reflow > .library-cell-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--compact-columns), minmax(0, 1fr));
+  grid-auto-rows: 94px;
+  justify-content: center;
+  width: min(100%, 1344px) !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+.is-reflow.folder-strip > .library-cell-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.is-reflow.folder-strip .library-cell-grid > .grid-stack-item {
+  flex: 0 0 min(100%, var(--folder-width));
+  height: var(--folder-height) !important;
+}
+.is-reflow .grid-guide-cells,
+.is-reflow :deep(.ui-resizable-handle) {
+  display: none !important;
+}
+.is-reflow .library-cell-grid > .grid-stack-item {
+  position: relative !important;
+  inset: auto !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0;
+  min-height: 0;
+  transition: none;
+}
+.library-grid-container:not(.is-reflow, .is-original) .tile-caption {
+  font-size: clamp(12px, calc(12px / var(--grid-scale, 1)), 16px) !important;
+}
+.is-reflow .tile-caption,
+.is-original .tile-caption {
+  font-size: 12px !important;
+}
+.is-reflow .cell-widget {
+  padding: 8px;
+}
+.is-reflow .folder-cells {
+  inset-inline: 6px;
+}
+.is-reflow .folder-cells :deep(.folder-icon) {
+  max-width: 100%;
+  max-height: 100%;
 }
 .cell-tile {
   min-width: 0;
@@ -1093,11 +1330,83 @@ async function note(event: Event, id: string) {
   color: inherit;
   font-size: 13px;
 }
+.cell-widget textarea::placeholder {
+  color: currentColor;
+  opacity: 0.82;
+}
+.cell-widget.single-row {
+  padding-block: 5px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: row;
+  gap: 10px;
+}
+.cell-widget.single-column {
+  padding-inline: 6px;
+  text-align: center;
+  justify-content: center;
+}
+.cell-widget.single-row[data-widget='weather'] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  gap: 0 12px;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.cell-widget.single-row[data-widget='weather'] strong {
+  grid-row: 1 / -1;
+  font-size: 25px;
+  white-space: nowrap;
+}
+.cell-widget.single-row[data-widget='weather'] small {
+  font-size: 11px;
+  opacity: 0.85;
+}
+.cell-widget.single-row textarea {
+  align-self: stretch;
+  min-width: 0;
+}
+.cell-widget:has(.note-grip) {
+  padding-inline-start: 4px;
+  gap: 2px;
+}
+.note-grip {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  align-self: stretch;
+  cursor: grab;
+  touch-action: none;
+}
+.note-grip::before {
+  content: '';
+  width: 10px;
+  height: 20px;
+  background: radial-gradient(circle, currentColor 1.2px, transparent 1.4px) center / 5px 5px;
+  opacity: 0.55;
+  transition: opacity 140ms ease;
+}
+.note-grip:hover::before {
+  opacity: 1;
+}
+.note-grip:active {
+  cursor: grabbing;
+}
+.cell-widget[data-widget='calendar'] {
+  padding-block: 9px;
+  gap: 4px;
+}
 .calendar {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 3px;
+  grid-auto-rows: minmax(0, 1fr);
+  align-items: center;
+  flex: 1;
+  min-height: 0;
+  gap: 1px 3px;
   font-size: 11px;
+  line-height: 1.25;
   text-align: center;
   overflow: hidden;
 }
@@ -1106,11 +1415,13 @@ async function note(event: Event, id: string) {
   border-radius: 5px;
 }
 .calendar .today {
-  background: #ffffff44;
+  font-weight: 700;
+  background: var(--theme-text);
+  color: var(--theme-panel);
 }
 .expanded-folder {
   display: grid;
-  height: min(480px, calc(100svh - 180px));
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 .folder-close {
   margin-top: 12px;
@@ -1156,8 +1467,8 @@ async function note(event: Event, id: string) {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #efefed;
-  opacity: 0.35;
+  background: var(--wall-ink);
+  opacity: 0.4;
 }
 .folder-pages button[aria-pressed='true'] .folder-page-dot {
   opacity: 1;

@@ -62,7 +62,7 @@ const emit = defineEmits<{ close: []; submit: [] }>();
   gap: 10px;
   margin-top: 4px;
   padding: 18px 0 16px;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--theme-border);
 }
 .floating-editor .library-form-actions button {
   min-width: 82px;
@@ -71,14 +71,14 @@ const emit = defineEmits<{ close: []; submit: [] }>();
   padding: 0 20px;
   border: 0;
   border-radius: 6px;
-  background: #f5f5f7;
-  color: #222;
+  background: var(--theme-control);
+  color: var(--theme-text);
   font-size: 14px;
   cursor: pointer;
 }
 .floating-editor .library-form-actions button:last-child {
-  background: #000;
-  color: white;
+  background: var(--theme-text);
+  color: var(--theme-panel);
 }
 .floating-editor .library-form-actions button:hover:not(:disabled) {
   opacity: 0.7;
@@ -92,7 +92,7 @@ const emit = defineEmits<{ close: []; submit: [] }>();
   font-size: 13px;
   line-height: 20px;
   font-weight: 500;
-  color: #444;
+  color: var(--theme-text);
 }
 .floating-editor :deep(label) {
   display: flex;
@@ -109,7 +109,7 @@ const emit = defineEmits<{ close: []; submit: [] }>();
   line-height: 20px;
   font-weight: 400;
   color: inherit;
-  background: #fafafa;
+  background: var(--theme-control);
   border-radius: 9px;
 }
 .floating-editor :deep(input),
@@ -119,10 +119,14 @@ const emit = defineEmits<{ close: []; submit: [] }>();
 }
 .floating-editor :deep(input:not(.inline-icon-editor)),
 .floating-editor :deep(textarea) {
-  background: #f5f5f7;
+  background: var(--theme-control);
   border-radius: 6px;
 }
 .floating-editor :deep(input::placeholder) {
-  color: #aaa;
+  color: var(--theme-muted);
+}
+.floating-editor :deep(:is(input, textarea, select):focus-visible) {
+  outline: 2px solid var(--theme-focus) !important;
+  outline-offset: 2px;
 }
 </style>

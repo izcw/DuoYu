@@ -1,5 +1,22 @@
 import { expect } from '@playwright/test';
 
+// Measure the two columns in a single frame after the dialog entrance.
+export async function expectStoreColumns(dialog) {
+  const [left, right] = await dialog.evaluate(async (element) => {
+    await Promise.all(
+      element.getAnimations().map((animation) => animation.finished),
+    );
+    return ['.dialog-menu', '.store-content'].map((selector) => {
+      const { x, y, width } = element
+        .querySelector(selector)
+        .getBoundingClientRect();
+      return { x, y, width };
+    });
+  });
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+  expect(Math.abs(left.y - right.y)).toBeLessThan(1);
+}
+
 // Open the grid menu on actual empty space, independent of seeded widget layout.
 export async function openGridMenu(page, grid, { waitForItem = true } = {}) {
   await page.bringToFront();

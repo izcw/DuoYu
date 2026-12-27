@@ -83,11 +83,46 @@ try {
   page.on('request', (request) => {
     if (request.url().startsWith('https://api.bing.com/')) suggestionRequests++;
   });
+  const live = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.hostname === 'api.bing.com' && url.searchParams.get('query') === 'vue'
+    );
+  });
   await page.locator('#search-input').fill('vue');
-  await page.waitForFunction(
-    () => document.querySelectorAll('[role=option]').length === 10,
+  const response = await live;
+  assert.ok(
+    response.ok(),
+    'Suggestion request failed with HTTP ' + response.status(),
   );
-  assert.equal(await page.locator('[role=option]').count(), 10);
+  const raw = response.status() === 204 ? [] : (await response.json())[1];
+  assert.ok(Array.isArray(raw));
+  const expected = [
+    ...new Set([
+      'vue',
+      ...raw
+        .filter((item) => typeof item === 'string')
+        .map((item) => item.trim().toLocaleLowerCase())
+        .filter(Boolean),
+    ]),
+  ].slice(0, 10);
+  await page.waitForFunction(() => {
+    const feedback = document.querySelector('.search-feedback');
+    return feedback && !feedback.textContent.includes('正在获取建议');
+  });
+  const optionTexts = () =>
+    page
+      .locator('[role=option] span')
+      .evaluateAll((nodes) =>
+        nodes.map((el) => el.textContent.trim().toLocaleLowerCase()),
+      );
+  assert.deepEqual(await optionTexts(), expected);
+  assert.equal(suggestionRequests, 1);
+  if (expected.length === 1)
+    assert.match(
+      await page.locator('.search-feedback').innerText(),
+      /暂无更多建议/,
+    );
   const requestsBeforeReplay = suggestionRequests;
   await page.locator('#search-input').fill('');
   assert.equal(await page.locator('[role=option]').count(), 0);
@@ -97,7 +132,7 @@ try {
   await page.locator('[role=option]').first().waitFor();
   const cacheLatencyMs = Math.round(performance.now() - cacheStart);
   assert.equal(suggestionRequests, requestsBeforeReplay);
-  assert.equal(await page.locator('[role=option]').count(), 10);
+  assert.deepEqual(await optionTexts(), expected);
   await page.screenshot({ path: 'work/search-suggestions.png' });
   const firstSuggestion = await page
     .locator('[role=option]')
@@ -174,7 +209,14 @@ try {
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify(
-      { passed: true, metrics, cacheLatencyMs, searchUrl: searchResult.url() },
+      {
+        passed: true,
+        metrics,
+        cacheLatencyMs,
+        liveStatus: response.status(),
+        suggestions: expected.length - 1,
+        searchUrl: searchResult.url(),
+      },
       null,
       2,
     ),

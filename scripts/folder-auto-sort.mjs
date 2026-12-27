@@ -125,7 +125,15 @@ try {
       cols: el.gridstack.getColumn(),
       rows: el.gridstack.opts.maxRow,
     }));
-  assert.deepEqual(dimensions, { cols: 10, rows: 5 });
+  // The ten items fill a single row. Empty rows would make a short folder scroll.
+  assert.deepEqual(dimensions, { cols: 10, rows: 1 });
+  await expect
+    .poll(() =>
+      page
+        .locator('.folder-dialog .folder-icon-grid')
+        .evaluate((el) => el.scrollHeight === el.clientHeight),
+    )
+    .toBe(true);
   await expect(
     page.getByRole('button', { name: '文件夹第 2 页', exact: true }),
   ).toHaveCount(0);

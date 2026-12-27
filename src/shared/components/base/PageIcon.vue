@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { pageIcon, pageIcons } from '../../page-icons';
+import { pageIcon, pageIconName } from '../../page-icons';
 withDefaults(
   defineProps<{ name?: string; active?: boolean; size?: number }>(),
   { size: 28 },
@@ -15,7 +15,7 @@ withDefaults(
     :style="{
       width: size + 'px',
       height: size + 'px',
-      maskImage: `url(/images/iconpark-filled/${name === 'Add' || pageIcons.some((icon) => icon.id === name) ? name : 'Bookmark'}.svg)`,
+      maskImage: `url(/images/iconpark-filled/${pageIconName(name)}.svg)`,
     }"
   />
   <component

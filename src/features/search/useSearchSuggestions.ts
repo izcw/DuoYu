@@ -11,12 +11,14 @@ export function useSearchSuggestions(
   const failed = ref(false);
   let controller: AbortController | undefined;
   let revision = 0;
+  let debounce: ReturnType<typeof setTimeout> | undefined;
   function cancel() {
     revision++;
+    clearTimeout(debounce);
     controller?.abort();
     loading.value = false;
   }
-  watch([query, composing], async () => {
+  watch([query, composing], () => {
     cancel();
     const currentRevision = revision;
     const text = query.value.trim();
@@ -32,12 +34,21 @@ export function useSearchSuggestions(
       related.value = cached.related;
       return;
     }
+    const prefix = text.toLocaleLowerCase();
     suggestions.value = suggestions.value.filter((item) =>
-      item.toLocaleLowerCase().startsWith(text.toLocaleLowerCase()),
+      item.toLocaleLowerCase().startsWith(prefix),
     );
+    // Display the local option and cached matches immediately. Only debounce network work.
+    loading.value = true;
+    debounce = setTimeout(
+      () => void fetchSuggestions(text, currentRevision),
+      100,
+    );
+  });
+  async function fetchSuggestions(text: string, currentRevision: number) {
+    if (currentRevision !== revision) return;
     const request = new AbortController();
     controller = request;
-    loading.value = true;
     try {
       const result = await resolveSuggestions(text, request.signal);
       if (revision !== currentRevision || request.signal.aborted) return;
@@ -47,9 +58,10 @@ export function useSearchSuggestions(
       if (revision === currentRevision && !request.signal.aborted)
         failed.value = true;
     } finally {
+      if (controller === request) controller = undefined;
       if (revision === currentRevision) loading.value = false;
     }
-  });
+  }
   onUnmounted(cancel);
   return { suggestions, related, loading, failed, cancel };
 }

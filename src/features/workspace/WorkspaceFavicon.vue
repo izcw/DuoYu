@@ -3,7 +3,7 @@ import { tintImage } from '../../shared/image-tint';
 import { limitIconText } from '../../shared/icon-text';
 import { iconForeground } from '../../shared/icon-material';
 import TextIcon from '../../shared/components/base/TextIcon.vue';
-import { computed, ref, watch, watchEffect, onMounted, onUnmounted } from 'vue';
+import { computed, ref, watch, watchEffect, onUnmounted } from 'vue';
 import { assetObjectUrl } from '../sync/assets';
 import { browser } from 'wxt/browser';
 import { automaticIcon } from '../library/auto-icon';
@@ -114,12 +114,20 @@ async function loadAsset() {
     /* Keep the normal fallback; metadata sync must not depend on this image. */
   }
 }
-watch(assetReference, loadAsset, { immediate: true });
-onMounted(() => window.addEventListener('duoyu-assets-retry', loadAsset));
-onUnmounted(() => {
-  assetRequest++;
-  window.removeEventListener('duoyu-assets-retry', loadAsset);
-});
+watch(
+  assetReference,
+  (reference, _, cleanup) => {
+    void loadAsset();
+    if (typeof reference !== 'string' || !reference.startsWith('duoyu-asset:'))
+      return;
+    window.addEventListener('duoyu-assets-retry', loadAsset);
+    cleanup(() => {
+      assetRequest++;
+      window.removeEventListener('duoyu-assets-retry', loadAsset);
+    });
+  },
+  { immediate: true },
+);
 const source = computed(() => {
   if (assetUrl.value) return assetUrl.value;
   const value = appearance.value

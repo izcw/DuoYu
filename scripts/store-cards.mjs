@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
-import { openGridMenu } from './ui-helpers.mjs';
+import { expectStoreColumns, openGridMenu } from './ui-helpers.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
 const context = await chromium.launchPersistentContext(
@@ -88,13 +88,7 @@ try {
   await page.getByRole('menuitem', { name: '组件商店', exact: true }).click();
   const widgets = page.getByRole('dialog', { name: '组件商店', exact: true });
   await expect(widgets).toBeVisible();
-  async function sideBySide(dialog) {
-    const left = await dialog.locator('.dialog-menu').boundingBox();
-    const right = await dialog.locator('.store-content').boundingBox();
-    assert.ok(left.x + left.width <= right.x);
-    assert.ok(Math.abs(left.y - right.y) < 1);
-  }
-  await sideBySide(widgets);
+  await expectStoreColumns(widgets);
   const fixedBox = await widgets.boundingBox();
   assert.equal(fixedBox.width, 1160);
   assert.equal(fixedBox.height, 760);
@@ -119,7 +113,7 @@ try {
     name: '壁纸商店',
     exact: true,
   });
-  await sideBySide(wallpapers);
+  await expectStoreColumns(wallpapers);
   const wallpaperBox = await wallpapers.boundingBox();
   assert.equal(wallpaperBox.width, fixedBox.width);
   assert.equal(wallpaperBox.height, fixedBox.height);

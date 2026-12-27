@@ -20,6 +20,33 @@ try {
   await context.route('https://api.bimg.cc/**', (r) =>
     online ? r.fulfill({ contentType: 'image/png', body: picture }) : r.abort(),
   );
+  // An offline first launch has no public template. Provide a known guest
+  // caption so this check still measures actual text over the offline fallback.
+  await context.route('**/api/v1/guest-template', (route) =>
+    route.fulfill({
+      json: {
+        configured: true,
+        revision: 'offline-contrast',
+        entities: [
+          {
+            table: 'libraryItems',
+            id: 'contrast-link',
+            payload: {
+              id: 'contrast-link',
+              kind: 'link',
+              pageId: 'home',
+              parent: '',
+              name: '离线收藏',
+              url: 'https://example.invalid/',
+              order: 0,
+              width: 1,
+              height: 1,
+            },
+          },
+        ],
+      },
+    }),
+  );
   const page = await context.newPage();
   await page.goto('chrome://newtab');
   const clock = page.locator('.clock-time');
@@ -34,10 +61,11 @@ try {
     'filter',
     'brightness(0)',
   );
-  await expect(page.locator('.newtab .tile-caption').first()).toHaveCSS(
-    'color',
-    'rgb(34, 34, 34)',
+  const caption = page.locator(
+    '.newtab [data-library-id="contrast-link"] .tile-caption',
   );
+  await expect(caption).toHaveText('离线收藏');
+  await expect(caption).toHaveCSS('color', 'rgb(34, 34, 34)');
   await page.screenshot({ path: 'work/offline-light-desktop.png' });
   await page.getByRole('button', { name: '标签工作区', exact: true }).click();
   await expect(page.locator('.workspace-overlay')).toHaveCSS(

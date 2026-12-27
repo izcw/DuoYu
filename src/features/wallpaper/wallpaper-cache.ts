@@ -44,7 +44,7 @@ async function fingerprint(blob: Blob) {
   ).join('');
 }
 
-async function prepareWallpaperImage(blob: Blob) {
+export async function prepareWallpaperImage(blob: Blob) {
   const url = URL.createObjectURL(blob);
   try {
     const image = new Image();
@@ -67,6 +67,21 @@ export async function refreshWallpaper(
   signal: AbortSignal,
   onProgress?: (value: WallpaperProgress) => void,
 ): Promise<WallpaperRecord> {
+  const { record, url } = await prepareDailyWallpaper(
+    sourceUrl,
+    signal,
+    onProgress,
+  );
+  URL.revokeObjectURL(url);
+  return record;
+}
+
+// The caller owns the prepared URL. Only the record is persisted in IndexedDB.
+export async function prepareDailyWallpaper(
+  sourceUrl: string,
+  signal: AbortSignal,
+  onProgress?: (value: WallpaperProgress) => void,
+) {
   // New tabs share this lock so only one downloads today's 4K image at a time.
   return navigator.locks.request(
     'duoyu:daily-wallpaper',
@@ -75,9 +90,8 @@ export async function refreshWallpaper(
       const cached = await readDailyCache();
       if (cached?.sourceUrl === sourceUrl) {
         try {
-          const url = await decodeWallpaper(cached.blob);
-          URL.revokeObjectURL(url);
-          return cached;
+          const prepared = await prepareWallpaperImage(cached.blob);
+          return { record: cached, ...prepared };
         } catch {
           // A corrupt cache is replaced only after a valid download is ready.
         }
@@ -90,27 +104,31 @@ export async function refreshWallpaper(
           referrerPolicy: 'no-referrer',
         },
       );
-      const decoded = await decodeWallpaper(blob);
-      URL.revokeObjectURL(decoded);
-      signal.throwIfAborted();
-      const record: WallpaperRecord = {
-        id: 'daily',
-        sourceUrl,
-        blob,
-        savedAt: Date.now(),
-        contentHash: await fingerprint(blob),
-      };
-      if (cached && record.contentHash === (await fingerprint(cached.blob))) {
-        record.blob = cached.blob;
-        record.savedAt = cached.savedAt;
-      }
+      const prepared = await prepareWallpaperImage(blob);
       try {
-        // Keep one last-good image; a failed request never deletes it.
-        await database.syncMeta.put({ id: 'dailyImageCache', value: record });
-      } catch {
-        // Even when the disk is full, the downloaded image can still be displayed.
+        signal.throwIfAborted();
+        const record: WallpaperRecord = {
+          id: 'daily',
+          sourceUrl,
+          blob,
+          savedAt: Date.now(),
+          contentHash: await fingerprint(blob),
+        };
+        if (cached && record.contentHash === (await fingerprint(cached.blob))) {
+          record.blob = cached.blob;
+          record.savedAt = cached.savedAt;
+        }
+        try {
+          // Keep one last-good image; a failed request never deletes it.
+          await database.syncMeta.put({ id: 'dailyImageCache', value: record });
+        } catch {
+          // Even when the disk is full, the downloaded image can still be displayed.
+        }
+        return { record, ...prepared };
+      } catch (error) {
+        URL.revokeObjectURL(prepared.url);
+        throw error;
       }
-      return record;
     },
   );
 }

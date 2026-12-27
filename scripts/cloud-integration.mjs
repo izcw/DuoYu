@@ -6,16 +6,10 @@ import { fork } from 'node:child_process';
 import { startPeer } from './fixtures/peer-driver.mjs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import ts from 'typescript';
-import pg from '../../DuoYu-Backend/server/sync/node_modules/pg/lib/index.js';
+import { createSyncTestPool } from './fixtures/sync-test-pool.mjs';
 import { createSyncServer, accountId } from '../../DuoYu-Backend/server/sync/src/http.mjs';
 import { applyOperation as commitOperation } from '../../DuoYu-Backend/server/sync/src/store.mjs';
-const pool = new pg.Pool({
-  host: '127.0.0.1',
-  port: 55432,
-  user: 'duoyu',
-  password: 'duoyu_dev_only',
-  database: 'duoyu_sync_test',
-});
+const pool = createSyncTestPool();
 await pool.query(await readFile(new URL('../../DuoYu-Backend/server/sync/schema.sql', import.meta.url), 'utf8'));
 const account = {
   issuer: 'https://identity.test',
@@ -668,6 +662,37 @@ try {
   await peerEdit({ name: '本地候选' });
   await client.syncNow();
   assert.equal(await beforeConflicts(), baseline, 'a converged historical conflict must close on both devices');
+  // Hold the last pull of an automatic sync after the server has responded.
+  // A later manual sync must see a peer write made before the button press.
+  const { browser } = await import('../work/sync-integration/browser.mjs');
+  const send = browser.runtime.sendMessage;
+  const waiting = Promise.withResolvers(), release = Promise.withResolvers();
+  let responses = 0;
+  browser.runtime.sendMessage = async (request) => {
+    const response = await send(request);
+    if (request.path?.startsWith('/api/v1/sync/changes?') && ++responses === 2) {
+      waiting.resolve();
+      await release.promise;
+    }
+    return response;
+  };
+  const automatic = client.syncNow();
+  try {
+    await Promise.race([waiting.promise, automatic]);
+    assert.equal(responses, 2);
+    assert.equal((await peerEdit({ name: '手动同步前的修改' })).status, 'applied');
+    const manual = client.backupCloudNow();
+    // Wait for any previously issued outbox reads before releasing the old pull.
+    await database.transaction('rw', database.syncOutbox, () => database.syncOutbox.count());
+    release.resolve();
+    await Promise.all([automatic, manual]);
+    assert.equal((await database.libraryItems.get(probe.id)).name, '手动同步前的修改');
+    console.log('PASS manual sync catches a remote edit after an in-flight automatic pull');
+  } finally {
+    release.resolve();
+    browser.runtime.sendMessage = send;
+    await automatic;
+  }
   await database.libraryItems.delete(probe.id);
   await peerEdit({ updatedAt: 4 });
   await client.syncNow();

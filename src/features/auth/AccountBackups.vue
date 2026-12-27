@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { rpc, restoreCloudBackup, formatSyncTime } from '../sync/client';
 type Backup = {
   id: string;
@@ -7,6 +7,7 @@ type Backup = {
   entity_count: number;
   revision: string;
 };
+const props = defineProps<{ syncing: boolean }>();
 const rows = ref<Backup[]>([]),
   busy = ref(false),
   error = ref(''),
@@ -17,6 +18,8 @@ const chosen = ref<{
   revision: string;
   requestId: string;
 }>();
+const locked = computed(() => props.syncing || busy.value);
+const confirming = computed(() => !!chosen.value);
 async function load() {
   busy.value = true;
   error.value = '';
@@ -36,6 +39,7 @@ async function load() {
   }
 }
 async function select(backup: Backup) {
+  if (locked.value || confirming.value) return;
   busy.value = true;
   error.value = '';
   message.value = '';
@@ -54,7 +58,7 @@ async function select(backup: Backup) {
   }
 }
 async function restore() {
-  if (!chosen.value || busy.value) return;
+  if (!chosen.value || locked.value) return;
   busy.value = true;
   error.value = '';
   try {
@@ -81,13 +85,13 @@ async function restore() {
   }
 }
 onMounted(load);
-defineExpose({ load });
+defineExpose({ load, busy, confirming });
 </script>
 <template>
-  <section class="account-backups" aria-label="云端备份记录">
+  <section class="account-backups" aria-label="云端备份记录" :aria-busy="locked">
     <header>
       <strong>云端备份</strong
-      ><button :disabled="busy" @click="load">刷新</button>
+      ><button :disabled="locked || confirming" @click="load">刷新</button>
     </header>
     <p>显示最近 5 份云端备份。点击“立即同步”会保存一份当前云端数据，即使本次没有修改。</p>
     <ul>
@@ -98,7 +102,7 @@ defineExpose({ load });
             >{{ row.entity_count }} 项数据 · 版本 {{ row.revision }}</small
           >
         </div>
-        <button :disabled="busy" @click="select(row)">恢复此备份</button>
+        <button :disabled="locked || confirming" @click="select(row)">恢复此备份</button>
       </li>
     </ul>
     <p v-if="!rows.length && !error">
@@ -117,10 +121,10 @@ defineExpose({ load });
       <p>
         将替换当前账号的桌面、收藏、文件夹、壁纸和设置，并同步到其他设备。请先同步本机修改。
       </p>
-      <button :disabled="busy" @click="restore">
+      <button :disabled="locked" @click="restore">
         {{ busy ? '正在恢复…' : '确认恢复' }}
       </button>
-      <button :disabled="busy" @click="chosen = undefined">取消</button>
+      <button :disabled="locked" @click="chosen = undefined">取消</button>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="message" role="status">{{ message }}</p>
@@ -129,7 +133,7 @@ defineExpose({ load });
 <style scoped>
 .account-backups {
   padding: 22px;
-  border: 1px solid #e8e8ed;
+  border: 1px solid var(--theme-border);
   border-radius: 16px;
 }
 header,
@@ -146,23 +150,25 @@ ul {
 }
 li {
   padding: 14px 0;
-  border-bottom: 1px solid #f5f5f7;
+  border-bottom: 1px solid var(--theme-border);
 }
 small {
   display: block;
   margin-top: 5px;
-  color: #888;
+  color: var(--theme-muted);
 }
 p {
-  color: #888;
+  color: var(--theme-muted);
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.6;
 }
 button {
   border: 0;
   border-radius: 8px;
-  padding: 9px 14px;
-  background: #f5f5f7;
+  padding: 0 14px;
+  background: var(--theme-control);
+  color: var(--theme-text);
   cursor: pointer;
 }
 button:disabled {
@@ -173,14 +179,18 @@ button:disabled {
   margin-top: 16px;
   padding: 16px;
   border-radius: 10px;
-  background: #f5f5f7;
+  background: var(--theme-control);
 }
 .restore-confirm button {
-  background: #111;
-  color: white;
+  background: var(--theme-text);
+  color: var(--theme-panel);
   margin-right: 8px;
 }
 [role='alert'] {
-  color: #b33;
+  color: var(--theme-danger);
+}
+@media (max-width: 640px) {
+  .account-backups { padding: 14px; }
+  header, li { flex-wrap: wrap; gap: 8px; }
 }
 </style>

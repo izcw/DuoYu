@@ -83,6 +83,20 @@ try {
     .click();
   const dialog = page.getByRole('dialog', { name: '分页验证', exact: true });
   await expect(dialog.locator('.folder-link')).toHaveCount(50);
+  const gridSize = () => dialog.locator('.folder-auto-grid').evaluate((el) => ({
+    cols: el.gridstack.getColumn(),
+    rows: el.gridstack.opts.maxRow,
+  }));
+  await expect.poll(gridSize).toEqual({ cols: 10, rows: 5 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const scroller = dialog.locator('.folder-icon-grid');
+  await expect.poll(gridSize).toEqual({ cols: 5, rows: 10 });
+  await expect.poll(() => scroller.evaluate((el) => el.scrollHeight)).toBe(800);
+  await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(dialog.locator('.folder-link').last()).toBeInViewport({ ratio: 0.98 });
+  await expect(dialog.locator('.folder-link')).toHaveCount(50);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect.poll(gridSize).toEqual({ cols: 10, rows: 5 });
   await expect(
     dialog.getByRole('button', { name: '文件夹第 1 页', exact: true }),
   ).toHaveAttribute('aria-pressed', 'true');

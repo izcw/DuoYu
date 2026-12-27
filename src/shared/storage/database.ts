@@ -100,9 +100,9 @@ export interface LibraryItem {
 }
 
 /** Shared IndexedDB entry point. Add future tables through versioned migrations. */
-export const database = new Dexie(
-  pageAccountKey ? 'duoyu-account-' + pageAccountKey : 'duoyu-guest-template-v1',
-) as Dexie & {
+const databaseName = (account: string) =>
+  account ? 'duoyu-account-' + account : 'duoyu-guest-template-v1';
+export const database = new Dexie(databaseName(pageAccountKey)) as Dexie & {
   preferences: EntityTable<{ id: string; value: unknown }, 'id'>;
   syncOutbox: EntityTable<CapturedOperation, 'id'>;
   syncShadow: EntityTable<
@@ -144,8 +144,9 @@ guardAccountWrites(database);
 // The Dexie instance itself stays bound to its original database.
 export function isCurrentDatabaseAccount(account: string) {
   return (
+    pageAccountKey === account &&
     activeAccountKey() === account &&
-    database.name === (account ? 'duoyu-account-' + account : 'duoyu')
+    database.name === databaseName(account)
   );
 }
 

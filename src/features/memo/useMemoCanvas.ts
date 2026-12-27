@@ -195,15 +195,14 @@ export function useMemoCanvas(
     const target = event.target as Element;
     const card = target.closest<HTMLElement>('[data-memo-id]');
     const additive = event.shiftKey || event.metaKey || event.ctrlKey;
-    if (card && !pan) {
-      if (
-        !additive ||
+    if (
+      !pan &&
+      ((card && !additive) ||
         target.closest(
           'button:not(.memo-distant-card),input,textarea,a[href],.memo-resize',
-        )
-      )
-        return false;
-    }
+        ))
+    )
+      return false;
     const point = local(event);
     gesture.value = {
       pointer: event.pointerId,

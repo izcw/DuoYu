@@ -182,7 +182,7 @@ onUnmounted(() => {
   padding: 24px;
   border-radius: 26px;
   border: 0;
-  color: #fff;
+  color: var(--wall-ink);
   outline: none;
 }
 .fixed-ratio-dialog {
@@ -290,10 +290,40 @@ h2 {
   .drawer-backdrop .base-dialog { transform: translateX(100%); }
 }
 .dialog-close img {
+  filter: var(--theme-icon-filter);
+  opacity: 0.8;
   width: 16px;
   height: 16px;
 }
 .dialog-close:hover {
   opacity: 0.7;
+}
+@media (max-width: 640px) {
+  .drawer-backdrop .base-dialog {
+    padding: 16px;
+    border-radius: 0;
+  }
+  .drawer-backdrop .dialog-close {
+    top: 16px;
+    right: 16px;
+  }
+  .drawer-backdrop .dialog-scroll-body {
+    padding: 0;
+    scrollbar-gutter: auto;
+  }
+  .drawer-backdrop h2 {
+    margin-bottom: 12px;
+  }
+  .folder-dialog-content {
+    padding: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .base-dialog-backdrop:not(.drawer-backdrop) > .base-dialog {
+    animation: dialog-arrive 180ms var(--motion-enter);
+  }
+  @keyframes dialog-arrive {
+    from { opacity: 0; transform: translateY(6px) scale(0.99); }
+  }
 }
 </style>

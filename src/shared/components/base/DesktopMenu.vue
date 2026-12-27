@@ -48,6 +48,25 @@ const entries = computed(() =>
       )
     : props.items,
 );
+// Keyboard navigation can change the current page without focusing a button.
+// Scroll only the menu, leaving the grid and document in place.
+function revealSelection() {
+  if (!shown.value || dragged.value) return;
+  const row = panel.value?.querySelector<HTMLElement>('[aria-current="page"]');
+  const list = row?.closest<HTMLElement>('[data-sort-scroll],.side-menu');
+  if (!row || !list || list.scrollHeight <= list.clientHeight) return;
+  const item = row.getBoundingClientRect();
+  const bounds = list.getBoundingClientRect();
+  if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+  else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+}
+watch(() => props.active, revealSelection, { flush: 'post' });
+watch([panel, shown], ([element, visible], _, cleanup) => {
+  if (!element || !visible) return;
+  const observer = new ResizeObserver(revealSelection);
+  observer.observe(element);
+  cleanup(() => observer.disconnect());
+}, { flush: 'post' });
 let slots: { id: string; center: number }[] = [],
   startScroll = 0;
 function blur(event: FocusEvent) {
@@ -232,7 +251,7 @@ function drop(event: DragEvent) {
   flex: 0 0 calc(var(--desktop-menu-width) - var(--menu-inset) - 5px);
 }
 .desktop-menu:not(.is-hovered) > .library-page-menu {
-  transition-duration: 2s, 2s;
+  transition-duration: 180ms, 220ms;
 }
 .desktop-menu > nav {
   --menu-row-gap: 6px;
@@ -245,8 +264,8 @@ function drop(event: DragEvent) {
   transform: translateX(-100px);
   pointer-events: none;
   transition:
-    opacity 300ms ease,
-    transform 500ms cubic-bezier(0.22, 0.8, 0.22, 1);
+    opacity 180ms ease,
+    transform 260ms var(--motion-enter);
 }
 .desktop-menu.is-hovered > nav {
   opacity: 1;
@@ -296,22 +315,34 @@ function drop(event: DragEvent) {
 @media (max-width: 699px) {
   .desktop-menu:has(.library-page-menu) { --menu-inset: 6px; }
   .desktop-menu {
+    inset-block: 36px 130px;
     width: 54px;
     padding: 0 2px 0 6px;
   }
+  .desktop-menu > .side-menu {
+    max-height: 100%;
+    overscroll-behavior: contain;
+  }
 
 }
+@media (max-height: 480px) {
+  .desktop-menu > nav {
+    --menu-row-gap: 2px;
+    padding-block: 2px;
+    max-height: 100%;
+  }
+  .desktop-menu .side-menu-choice {
+    min-height: 48px;
+    padding-block: 2px;
+    gap: 2px;
+  }
+  .desktop-menu:has(.library-page-menu) { inset-block: 6px 68px; }
+}
+@media (max-width: 699px) and (max-height: 480px) {
+  .desktop-menu, .desktop-menu:has(.library-page-menu) { inset-block: 6px 94px; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .desktop-menu:has(.library-page-menu) {
-  --menu-inset: 17px;
-}
-.desktop-menu > .library-page-menu {
-  flex: 0 0 calc(var(--desktop-menu-width) - var(--menu-inset) - 5px);
-}
-.desktop-menu:not(.is-hovered) > .library-page-menu {
-  transition-duration: 2s, 2s;
-}
-.desktop-menu > nav {
+  .desktop-menu > nav {
     transition: none;
   }
 }

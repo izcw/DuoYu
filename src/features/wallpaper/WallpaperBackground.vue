@@ -5,9 +5,9 @@ import WallpaperSurface from './WallpaperSurface.vue';
 import { onMounted, onUnmounted, ref } from 'vue';
 import { getDailyWallpaperUrl } from './wallpaper';
 import {
-  decodeWallpaper,
+  prepareWallpaperImage,
   readDailyCache,
-  refreshWallpaper,
+  prepareDailyWallpaper,
 } from './wallpaper-cache';
 import type { WallpaperRecord } from '../../shared/storage/database';
 
@@ -22,18 +22,15 @@ let pending = false;
 let retryAfter = 0;
 let revision = 0;
 
-async function display(record: WallpaperRecord, request: number) {
-  const next = await decodeWallpaper(record.blob);
+function display(
+  record: WallpaperRecord,
+  { url: next, image }: Awaited<ReturnType<typeof prepareWallpaperImage>>,
+  request: number,
+) {
   if (controller.signal.aborted || request !== revision) {
     URL.revokeObjectURL(next);
     return;
   }
-  const preview = new Image();
-  preview.onload = () => {
-    if (!controller.signal.aborted && source.value === next)
-      saveWallpaperPreview(preview, record.contentHash || record.sourceUrl, record.sourceUrl, props.desktop === 'default' ? 'duoyu:wallpaper-preview' : 'duoyu:desktop-preview:' + props.desktop);
-  };
-  preview.src = next;
   const previous = source.value;
   source.value = next;
   // Keep the original image available for wallpaper-store previews only.
@@ -46,6 +43,13 @@ async function display(record: WallpaperRecord, request: number) {
   displayedSource = record.sourceUrl;
   failed.value = false;
   if (previous) URL.revokeObjectURL(previous);
+  // The validated image is already decoded. Reuse it for the startup thumbnail.
+  saveWallpaperPreview(
+    image,
+    record.contentHash || record.sourceUrl,
+    record.sourceUrl,
+    props.desktop === 'default' ? 'duoyu:wallpaper-preview' : 'duoyu:desktop-preview:' + props.desktop,
+  );
 }
 async function update() {
 
@@ -60,10 +64,8 @@ async function update() {
   pending = true;
   const request = revision;
   try {
-    const record = await refreshWallpaper(next, controller.signal);
-    if (request !== revision)
-      return;
-    await display(record, request);
+    const prepared = await prepareDailyWallpaper(next, controller.signal);
+    display(prepared.record, prepared, request);
     retryAfter = 0;
   } catch {
     if (!controller.signal.aborted) {
@@ -87,7 +89,7 @@ onMounted(async () => {
   if (controller.signal.aborted) return;
   if (cached) {
     try {
-      await display(cached, request);
+      display(cached, await prepareWallpaperImage(cached.blob), request);
     } catch {
       // Fall through to the network if the stored image cannot be decoded.
     }
@@ -104,6 +106,7 @@ onUnmounted(() => {
 
   document.documentElement.style.removeProperty('--desktop-wallpaper-image');
   delete document.documentElement.dataset.desktopWallpaper;
+  document.documentElement.removeAttribute('data-bright-wallpaper');
   if (source.value) URL.revokeObjectURL(source.value);
 });
 </script>

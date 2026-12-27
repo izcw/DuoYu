@@ -3,19 +3,13 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
-import pg from '../../DuoYu-Backend/server/sync/node_modules/pg/lib/index.js';
+import { createSyncTestPool } from './fixtures/sync-test-pool.mjs';
 import {
   createSyncServer,
   accountId,
 } from '../../DuoYu-Backend/server/sync/src/http.mjs';
 import { applyOperation } from '../../DuoYu-Backend/server/sync/src/store.mjs';
-const pool = new pg.Pool({
-  host: '127.0.0.1',
-  port: 55432,
-  user: 'duoyu',
-  password: 'duoyu_dev_only',
-  database: 'duoyu_sync_test',
-});
+const pool = createSyncTestPool();
 await pool.query(
   await readFile(
     new URL('../../DuoYu-Backend/server/sync/schema.sql', import.meta.url),
@@ -196,6 +190,8 @@ try {
         if (message.type !== 'duoyu-auth') return original(message);
         if (message.action === 'status') return { view: { account } };
         if (message.action !== 'sync') return { error: 'Test only' };
+        if (message.path === '/api/v1/sync/backups' && message.method === 'POST')
+          await window.__manualBackupGate;
         const r = await fetch(origin + message.path, {
           method: message.method,
           headers:
@@ -246,7 +242,21 @@ try {
     'SELECT head_revision::text AS revision FROM sync_accounts WHERE id=$1', [account.id],
   )).rows[0].revision;
   const previousHead = await currentHead();
-  await syncButton.click();
+  // Keep the backup request in flight while checking the actual UI.
+  const history = page.getByRole('region', { name: '云端备份记录' });
+  await page.evaluate(() => {
+    window.__manualBackupGate = new Promise((resolve) => {
+      window.__finishManualBackup = resolve;
+    });
+  });
+  try {
+    await syncButton.click();
+    await expect(history).toHaveAttribute('aria-busy', 'true');
+    await expect(history.getByRole('button', { name: '刷新' })).toBeDisabled();
+    await expect(history.getByRole('button', { name: '恢复此备份' }).first()).toBeDisabled();
+  } finally {
+    await page.evaluate(() => window.__finishManualBackup());
+  }
   await expect(syncButton).toBeEnabled();
   const manualHead = await currentHead();
   assert.equal(BigInt(manualHead), BigInt(previousHead) + 1n);

@@ -1134,8 +1134,13 @@ function collapse(id: string) {
           >
             暂无标记的标签页，点击卡片上的收藏图标后会显示在这里。
           </div>
+          <div v-else-if="!collections.length && !query.trim()" class="workspace-intro">
+            <PageIcon name="Bookmark" :size="32" />
+            <strong>这个空间还没有集合</strong>
+            <span>{{ guestMode ? '登录后即可在这里整理和保存标签页。' : '点击「新建集合」，再把打开的标签页拖进来。' }}</span>
+          </div>
           <p
-            v-else-if="collections.length && !visibleCollections.length"
+            v-else-if="!visibleCollections.length"
             class="workspace-empty"
           >
             没有找到匹配的收藏

@@ -94,10 +94,9 @@ export async function reviewLargeAccountRestore({
   await page.getByRole('button', { name: '我的账号', exact: true }).click();
   const backups = page.getByRole('region', { name: '云端备份记录' });
   await expect(backups).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: '立即同步', exact: true }),
-  ).toBeEnabled();
-  await page.getByRole('button', { name: '立即同步', exact: true }).click();
+  const sync = page.getByRole('button', { name: '立即同步', exact: true });
+  await expect(sync).toBeEnabled();
+  await sync.click();
   const localTabs = () =>
     page.evaluate(async (collectionId) => {
       const account = localStorage.getItem('duoyu-sync-account');
@@ -120,6 +119,8 @@ export async function reviewLargeAccountRestore({
         db.close();
       }
     }, collection);
+  // Local rows can be projected before the manual backup advances the cloud revision.
+  await expect(sync).toBeEnabled({ timeout: 45000 });
   await expect
     .poll(
       async () =>
@@ -140,6 +141,7 @@ export async function reviewLargeAccountRestore({
     .click();
   const confirmation = backups.getByRole('group', { name: '确认恢复备份' });
   await expect(confirmation).toBeVisible();
+  await expect(sync).toBeDisabled();
   const started = performance.now();
   await confirmation
     .getByRole('button', { name: '确认恢复', exact: true })
@@ -157,6 +159,7 @@ export async function reviewLargeAccountRestore({
       { timeout: 30000 },
     )
     .toBe(2001);
+  await expect(sync).toBeEnabled();
   response = await call('/api/v1/sync/snapshot');
   assert.equal(response.status, 200);
   const restored = response.data.entities.filter(

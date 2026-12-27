@@ -769,8 +769,11 @@ export async function restoreCloudBackup(
 export async function backupCloudNow() {
   if (!account || switched()) throw Error('请先登录账号再创建云端备份');
   const owner = activeAccountKey();
+  const inFlight = running;
   const boundary = (await database.syncOutbox.orderBy('createdAt').last())?.createdAt ?? 0;
-  // An automatic upload already in flight may predate the button click.
+  // The last pull of an automatic sync may have completed before the click.
+  // Wait for it to release the lock, then pull again even with an empty outbox.
+  if (inFlight) await inFlight;
   do {
     if (!account || switched()) throw Error('账号已切换');
     await syncNow();

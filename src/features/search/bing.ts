@@ -106,16 +106,20 @@ export async function resolveSuggestions(
   if (!items.length) {
     const chars = Array.from(query);
     const words = query.split(/\s+/);
+    // Truncating a short keyword (e.g. "vue" to "vu") adds a round trip
+    // and usually loses its meaning. Keep prefix lookup for longer queries.
     const prefixes =
       words.length > 1
         ? [
             words.slice(0, -1).join(' '),
             words.slice(0, Math.ceil(words.length / 2)).join(' '),
           ]
-        : [
-            Math.min(12, Math.floor(chars.length * 0.75)),
-            Math.min(7, Math.floor(chars.length * 0.5)),
-          ].map((length) => chars.slice(0, length).join(''));
+        : chars.length <= 3
+          ? []
+          : [
+              Math.min(12, Math.floor(chars.length * 0.75)),
+              Math.min(7, Math.floor(chars.length * 0.5)),
+            ].map((length) => chars.slice(0, length).join(''));
     for (const prefix of new Set(
       prefixes.filter((value) => value.length >= 2 && value !== query),
     )) {

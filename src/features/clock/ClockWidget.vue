@@ -7,9 +7,10 @@ const time = computed(
   () =>
     `${pad(now.value.getHours())}:${pad(now.value.getMinutes())}:${pad(now.value.getSeconds())}`,
 );
+const today = ref(now.value);
 const date = computed(
   () =>
-    `${pad(now.value.getMonth() + 1)}月${pad(now.value.getDate())}日  星期${'日一二三四五六'[now.value.getDay()]}`,
+    `${pad(today.value.getMonth() + 1)}月${pad(today.value.getDate())}日  星期${'日一二三四五六'[today.value.getDay()]}`,
 );
 const lunarFormatter = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', {
   month: 'long',
@@ -48,16 +49,29 @@ const lunarDays = [
   '三十',
 ];
 const lunarDate = computed(() => {
-  const parts = lunarFormatter.formatToParts(now.value);
+  const parts = lunarFormatter.formatToParts(today.value);
   const month = parts.find((part) => part.type === 'month')?.value ?? '';
   const day = Number(parts.find((part) => part.type === 'day')?.value);
   return `${month}${lunarDays[day - 1] ?? ''}`;
 });
-let timer: ReturnType<typeof setInterval> | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+function tick() {
+  clearTimeout(timer);
+  if (document.hidden) return;
+  const current = new Date();
+  if (current.toDateString() !== today.value.toDateString())
+    today.value = current;
+  now.value = current;
+  timer = setTimeout(tick, 1000 - current.getMilliseconds());
+}
 onMounted(() => {
-  timer = setInterval(() => (now.value = new Date()), 1000);
+  document.addEventListener('visibilitychange', tick);
+  tick();
 });
-onUnmounted(() => clearInterval(timer));
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', tick);
+  clearTimeout(timer);
+});
 </script>
 
 <template>

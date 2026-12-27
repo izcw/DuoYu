@@ -14,3 +14,7 @@ export const itemMaxRows = (kind: string) => (kind === 'link' ? 4 : 9);
 
 export const FOLDER_DIALOG_COLUMNS = 10;
 export const FOLDER_DIALOG_ROWS = 5;
+
+// Match 80px cells and the dialog's 24px padding on either side.
+export const folderDialogWidth = (items: number) =>
+  Math.max(3, Math.min(items, FOLDER_DIALOG_COLUMNS)) * 80 + 48;

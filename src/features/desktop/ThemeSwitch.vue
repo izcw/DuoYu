@@ -40,8 +40,12 @@ onUnmounted(() => window.removeEventListener('duoyu-theme-applied', refresh));
   place-items: center;
   border-radius: 50%;
 }
+@keyframes theme-enter {
+  from { opacity: 0.4; transform: rotate(-25deg) scale(0.82); }
+}
 .theme-switch :deep(svg) {
   display: block;
+  animation: theme-enter 210ms var(--motion-enter);
 }
 .theme-switch small {
   position: absolute;
@@ -64,6 +68,8 @@ onUnmounted(() => window.removeEventListener('duoyu-theme-applied', refresh));
   cursor: pointer;
 }
 .theme-switch:has(select:focus-visible) {
+  outline: 2px solid var(--theme-focus);
+  outline-offset: 2px;
   background: var(--glass-interaction-fill);
 }
 </style>

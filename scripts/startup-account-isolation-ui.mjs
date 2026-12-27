@@ -125,6 +125,61 @@ try {
   console.log(
     'PASS legacy collection becomes visible again when reopening the workspace',
   );
+  // A returning user's search and Dock must be usable before the first
+  // database result. Observe the actual open event without slowing IndexedDB.
+  const warm = await context.newPage();
+  try {
+    await warm.addInitScript((owner) => {
+      const prefix = 'account:' + owner + ':';
+      localStorage.setItem(prefix + 'cache:glass-mode', 'soft');
+      localStorage.setItem('guest-template:cache:glass-mode', 'natural');
+      const open = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (name, ...args) => {
+        const request = open(name, ...args);
+        if (name === 'duoyu-account-' + owner) {
+          request.addEventListener('success', () => {
+            window.firstLocalRead ??= {
+              search: !!document.querySelector('.search-box input'),
+              dock: !!document.querySelector('.desktop-dock .dock-entry'),
+              board: !!document.querySelector('.workspace-board'),
+              glass: document.documentElement.dataset.glassMode,
+            };
+          });
+        }
+        return request;
+      };
+      const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = (message) =>
+        message.type === 'duoyu-auth' && message.action === 'status'
+          ? new Promise(() => {})
+          : send(message);
+    }, owner);
+    await warm.goto(`chrome-extension://${id}/newtab.html`);
+    await expect(warm.locator('.library-cell-grid').first()).toBeVisible();
+    assert.deepEqual(await warm.evaluate(() => window.firstLocalRead), {
+      search: true,
+      dock: true,
+      board: false,
+      glass: 'soft',
+    });
+    await expect(warm.locator('html')).toHaveAttribute(
+      'data-glass-mode',
+      'real',
+    );
+    const modes = await warm.evaluate(
+      (owner) => [
+        localStorage.getItem('account:' + owner + ':cache:glass-mode'),
+        localStorage.getItem('guest-template:cache:glass-mode'),
+      ],
+      owner,
+    );
+    assert.deepEqual(modes, ['real', 'natural']);
+    console.log(
+      'PASS cached account appearance renders before IndexedDB and corrects stale values without touching guest data',
+    );
+  } finally {
+    await warm.close();
+  }
   // Initialization is still awaiting authentication. A genuine storage event
   // must switch back to the guest database without waiting for that request.
   await Promise.all([

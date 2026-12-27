@@ -28,6 +28,13 @@ const emit = defineEmits<{
 }>();
 const container = ref<HTMLElement | null>(null);
 const element = ref<HTMLElement | null>(null);
+// Keep the same page boundaries when a dialog wraps into fewer columns.
+const available = ref(props.columns);
+const columns = computed(() => props.labels ? Math.min(props.columns, available.value) : props.columns);
+const rows = computed(() => {
+  const count = Math.min(props.items.length, props.rows * props.columns);
+  return props.labels ? Math.max(1, Math.ceil(count / columns.value)) : props.rows;
+});
 const visible = computed(() =>
   props.items.slice(
     props.page * props.columns * props.rows,
@@ -45,19 +52,22 @@ function sync(grid: GridStack) {
   syncing = true;
   grid.batchUpdate();
   grid.removeAll(false, false);
-  grid.opts.maxRow = props.rows;
-  grid.opts.minRow = props.rows;
-  grid.engine.maxRow = props.rows;
-  grid.column(props.columns, 'none');
+  grid.opts.maxRow = rows.value;
+  grid.opts.minRow = rows.value;
+  grid.engine.maxRow = rows.value;
+  grid.column(columns.value, 'none');
+  const cards = new Map<string, HTMLElement>();
+  for (const el of element.value?.children ?? []) {
+    if (el instanceof HTMLElement && el.dataset.folderItem)
+      cards.set(el.dataset.folderItem, el);
+  }
   for (const [index, item] of visible.value.entries()) {
-    const el = [...(element.value?.children || [])].find(
-      (el) => (el as HTMLElement).dataset.folderItem === item.id,
-    ) as HTMLElement | undefined;
+    const el = cards.get(item.id);
     if (el)
       grid.makeWidget(el, {
         id: item.id,
-        x: index % props.columns,
-        y: Math.floor(index / props.columns),
+        x: index % columns.value,
+        y: Math.floor(index / columns.value),
         w: 1,
         h: 1,
         noResize: true,
@@ -82,18 +92,28 @@ async function save(grid: GridStack) {
           .equals(source.parent)
           .sortBy('order')
       ).filter((item) => item.pageId === source.pageId);
+      const visibleIds = new Set(ids);
       const positions = all
-        .map((item, index) => (ids.includes(item.id) ? index : -1))
+        .map((item, index) => (visibleIds.has(item.id) ? index : -1))
         .filter((index) => index >= 0);
       if (positions.length !== ids.length)
         throw new Error('文件夹内容已更新，请重新拖拽');
-      for (const [index, id] of ids.entries())
+      // Preserve sparse orders on other pages and avoid syncing unchanged siblings.
+      const before = new Map(all.map((entry) => [entry.id, entry]));
+      const ordered = all.map((entry) => entry.id);
+      for (const [index, id] of ids.entries()) ordered[positions[index]!] = id;
+      const tied = all.some((entry, i) => i > 0 && all[i - 1]?.order === entry.order);
+      const updatedAt = Date.now();
+      for (const [index, id] of ordered.entries()) {
+        const order = tied ? index : all[index]!.order;
+        if (before.get(id)?.order === order) continue;
         await database.libraryItems.update(id, {
-          order: positions[index],
+          order,
           gridX: undefined,
           gridY: undefined,
-          updatedAt: Date.now(),
+          updatedAt,
         });
+      }
     });
   } catch {
     emit('error', '文件夹排序保存失败，请重试');
@@ -132,24 +152,27 @@ const { getGrid, layout } = useWidgetGrid(element, container, {
   immediateDrag: true,
   dragHandle: '.folder-link',
   dragCancel: '',
+  onViewport(width) {
+    if (props.labels && width > 0) available.value = Math.max(1, Math.floor(width / 62));
+  },
   fixedGrid: {
     get columns() {
-      return props.columns;
+      return columns.value;
     },
     get rows() {
-      return props.rows;
+      return rows.value;
     },
     get cellWidth() {
       return Math.max(
         1,
-        (container.value?.clientWidth || FOLDER_ICON_SIZE * props.columns) /
-          props.columns,
+        (container.value?.clientWidth || FOLDER_ICON_SIZE * columns.value) /
+          columns.value,
       );
     },
     get cellHeight() {
       return Math.max(
-        1,
-        (container.value?.clientHeight || 108 * props.rows) / props.rows,
+        props.labels ? 80 : 1,
+        (container.value?.clientHeight || 108 * rows.value) / rows.value,
       );
     },
   },
@@ -173,12 +196,15 @@ const { getGrid, layout } = useWidgetGrid(element, container, {
   },
 });
 watch(
-  () => [
-    props.columns,
-    props.rows,
-    props.page,
-    props.disabled,
-    visible.value.map((item) => item.id).join(','),
+  () => props.disabled,
+  (disabled) => getGrid()?.enableMove(!guestMode && !disabled),
+);
+watch(
+  [
+    columns,
+    rows,
+    () => props.page,
+    () => JSON.stringify(visible.value.map((item) => item.id)),
   ],
   async () => {
     await nextTick();
@@ -189,6 +215,7 @@ watch(
     }
   },
 );
+watch(() => props.page, () => container.value?.scrollTo(0, 0));
 function open(item: LibraryItem) {
   if (performance.now() >= suppressUntil) emit('open', item);
 }
@@ -197,7 +224,10 @@ function open(item: LibraryItem) {
   <div
     ref="container"
     class="folder-icon-grid"
-    :style="{ '--folder-icon-size': FOLDER_ICON_SIZE + 'px' }"
+    :style="{
+      '--folder-icon-size': FOLDER_ICON_SIZE + 'px',
+      '--folder-content-height': rows * 96 + 'px',
+    }"
     :class="{ 'with-labels': labels }"
     @mousedown.stop
     @pointerdown.stop
@@ -240,6 +270,12 @@ function open(item: LibraryItem) {
   min-height: 0;
   pointer-events: none;
 }
+.folder-icon-grid.with-labels {
+  height: max(80px, min(var(--folder-content-height), 480px, 100svh - 180px));
+  pointer-events: auto;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
 .folder-auto-grid > .grid-stack-item {
   pointer-events: auto;
 }
@@ -249,6 +285,9 @@ function open(item: LibraryItem) {
 }
 .folder-auto-grid {
   width: 100%;
+  /* The scroller must see its final bounds as soon as columns wrap.
+     GridStack still animates individual items during a reorder. */
+  transition: none;
 }
 .folder-auto-grid > .grid-stack-item > .folder-link {
   cursor: pointer;
@@ -270,7 +309,7 @@ function open(item: LibraryItem) {
   aspect-ratio: 1;
 }
 .folder-icon-label {
-  font-size: 11px;
+  font-size: 12px;
   width: 100%;
   white-space: nowrap;
   overflow: hidden;

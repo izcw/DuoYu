@@ -173,3 +173,16 @@ button:focus-visible {
   }
 }
 </style>
+<style>
+html[data-fallback-theme='dark'] .page-icon-picker {
+  color: var(--theme-text);
+  background: var(--theme-panel);
+}
+html[data-fallback-theme='dark'] .page-icon-picker button:hover {
+  background: var(--theme-hover);
+}
+html[data-fallback-theme='dark'] .page-icon-picker button[aria-pressed='true'] {
+  background: var(--theme-control);
+  box-shadow: inset 0 0 0 1.5px var(--theme-focus);
+}
+</style>

@@ -13,6 +13,39 @@ const ctx = await chromium.launchPersistentContext(profile, {
   args: ['--load-extension=' + ext, '--disable-extensions-except=' + ext],
 });
 try {
+  // The public template can change independently of the extension.
+  const sample = (table, id, fields) => ({
+    table,
+    id,
+    payload: { id, ...fields },
+  });
+  await ctx.route('**/api/v1/guest-template', (r) =>
+    r.fulfill({
+      json: {
+        configured: true,
+        revision: 'guest-actions',
+        entities: [
+          sample('libraryItems', 'demo', {
+            pageId: 'home',
+            name: '测试收藏',
+            kind: 'link',
+            parent: '',
+            url: 'https://example.invalid/',
+            order: 0,
+            width: 1,
+            height: 1,
+          }),
+          sample('workspaceSpaces', 'default', { name: '个人空间', order: 0 }),
+          sample('tabCollections', 'demo', {
+            spaceId: 'default',
+            name: '测试集合',
+            order: 0,
+          }),
+        ],
+      },
+    }),
+  );
+  await ctx.route('https://api.bimg.cc/**', (r) => r.abort());
   const page = await ctx.newPage(),
     errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -66,11 +99,7 @@ try {
   await button('切换桌面').click();
   await button('添加桌面').click();
   await prompt('添加桌面');
-  await page
-    .locator('.desktop-cards [data-desktop]')
-    .first()
-    .click({ button: 'right' });
-  await button('重命名').click();
+  await page.getByTitle('修改桌面名称').first().click();
   await prompt('桌面重命名');
   await page.keyboard.press('Escape');
   const grid = page.locator('.bottom-widgets .library-cell-grid');

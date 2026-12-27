@@ -19,12 +19,12 @@ export function useDockClearance(element: Ref<HTMLElement | undefined>, side: 'l
     observer = new ResizeObserver(measure);
     if (dock) observer.observe(dock);
     if (element.value) observer.observe(element.value);
-    window.addEventListener('resize', measure);
-    measure();
+    // The first ResizeObserver delivery runs before paint. Measuring here
+    // would force layout part-way through mounting the rest of the desktop.
+    observer.observe(document.documentElement);
   });
   onUnmounted(() => {
     observer?.disconnect();
-    window.removeEventListener('resize', measure);
   });
   return bottom;
 }

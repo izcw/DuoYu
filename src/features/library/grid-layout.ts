@@ -63,7 +63,7 @@ export function layoutLibraryItems(
   priority: ReadonlySet<string> = new Set(),
 ) {
   const items: { item: LibraryItem; x: number; y: number }[] = [],
-    occupied = new Set<number>();
+    occupied = new Uint8Array(DESKTOP_GRID_COLUMNS * rows);
   let overflow = 0;
   const positioned = (item: LibraryItem) =>
     item.gridX != null && item.gridY != null;
@@ -80,19 +80,15 @@ export function layoutLibraryItems(
       item.kind,
       item.widgetSize,
     );
-    const fits = (x: number, y: number) =>
-      x >= 0 &&
-      y >= 0 &&
-      x + w <= DESKTOP_GRID_COLUMNS &&
-      y + h <= rows &&
-      Array.from({ length: h }, (_, dy) =>
-        Array.from(
-          { length: w },
-          (_, dx) => (y + dy) * DESKTOP_GRID_COLUMNS + x + dx,
-        ),
-      )
-        .flat()
-        .every((k) => !occupied.has(k));
+    const fits = (x: number, y: number) => {
+      if (x < 0 || y < 0 || x + w > DESKTOP_GRID_COLUMNS || y + h > rows)
+        return false;
+      for (let dy = 0; dy < h; dy++) {
+        const start = (y + dy) * DESKTOP_GRID_COLUMNS + x;
+        for (let dx = 0; dx < w; dx++) if (occupied[start + dx]) return false;
+      }
+      return true;
+    };
     let x = !Number.isFinite(item.gridX)
         ? -1
         : Math.min(Math.round(item.gridX!), DESKTOP_GRID_COLUMNS - w),
@@ -100,13 +96,16 @@ export function layoutLibraryItems(
         ? -1
         : Math.min(Math.round(item.gridY!), rows - h);
     if (!fits(x, y)) {
-      const slot = Array.from(
-        { length: DESKTOP_GRID_COLUMNS * rows },
-        (_, k) => k,
-      ).find((k) =>
-        fits(k % DESKTOP_GRID_COLUMNS, Math.floor(k / DESKTOP_GRID_COLUMNS)),
-      );
-      if (slot == null) {
+      let slot = 0;
+      while (
+        slot < occupied.length &&
+        !fits(
+          slot % DESKTOP_GRID_COLUMNS,
+          Math.floor(slot / DESKTOP_GRID_COLUMNS),
+        )
+      )
+        slot++;
+      if (slot === occupied.length) {
         overflow++;
         continue;
       }
@@ -115,7 +114,7 @@ export function layoutLibraryItems(
     }
     for (let dy = 0; dy < h; dy++)
       for (let dx = 0; dx < w; dx++)
-        occupied.add((y + dy) * DESKTOP_GRID_COLUMNS + x + dx);
+        occupied[(y + dy) * DESKTOP_GRID_COLUMNS + x + dx] = 1;
     items.push({ item, x, y });
   }
   return { items, overflow };

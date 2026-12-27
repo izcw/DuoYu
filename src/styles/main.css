@@ -17,8 +17,15 @@ body {
   /* The root owns the startup color; an opaque body would cover the wallpaper. */
   background: transparent;
 }
-/* The offline light fallback is pure white. Use a dark foreground until an
-   actual wallpaper/preview or the workspace's own foreground is present. */
+body:has(.folder-dialog-backdrop) :is(.desktop-top-actions, .desktop-dock) {
+  z-index: 2147483000;
+}
+.desktop-switch-entry img {
+  filter: var(--wall-icon-filter);
+  opacity: 0.9;
+}
+/* Use dark foregrounds on light fallbacks and bright photos. */
+html[data-fallback-theme='light'][data-bright-wallpaper]:not(.workspace-active),
 html[data-fallback-theme='light']:not([data-wallpaper-preview='ready']):not(
     [data-desktop-wallpaper='ready']
   ):not(.workspace-active) {
@@ -28,6 +35,11 @@ html[data-fallback-theme='light']:not([data-wallpaper-preview='ready']):not(
   .search-box,
   .search-box input,
   .search-suggestions,
+  .home-nav-hint,
+  .guest-notice,
+  .cell-link,
+  .folder-icon-label,
+  .newtab .cell-widget,
   .glass-mode-switch button,
   .newtab .library-board,
   .newtab .desktop-icon-caption,
@@ -50,11 +62,17 @@ html[data-fallback-theme='light']:not([data-wallpaper-preview='ready']):not(
   }
   .search-box .search-action-icon,
   .search-box .search-clear img,
-  .account-entry img,
+  .account-entry img[src='/images/user.png'],
   .desktop-switch-entry img,
   .dock-entry[data-dock-id^='duoyu-'] .dock-tile > img {
     filter: brightness(0);
   }
+  .home-nav-hint svg { filter: none; }
+  .search-box { background-color: rgb(255 255 255 / 42%); }
+  .desktop-icon-caption { text-shadow: 0 1px 3px #ffffff90; }
+  .dock-dot.active { background: #222; }
+  .dock-divider { background: rgb(0 0 0 / 18%); }
+  .side-menu-choice[aria-pressed='true'] .side-menu-letter { fill: #fff; }
   .dock-entry:focus-visible {
     outline-color: #333;
   }
@@ -80,7 +98,7 @@ a {
 }
 button:focus-visible,
 a:focus-visible {
-  outline: 2px solid #b1eedc;
+  outline: 2px solid var(--theme-focus);
   outline-offset: 5px;
 }
 .wallpaper {
@@ -118,6 +136,23 @@ html[data-wallpaper-preview='ready'] .wallpaper {
 html[data-wallpaper-preview='ready'] .wallpaper-shade,
 .wallpaper > img.loaded ~ .wallpaper-shade {
   opacity: 1;
+}
+html[data-bright-wallpaper][data-fallback-theme='light'] .wallpaper-shade {
+  background: linear-gradient(rgb(255 255 255 / 30%), rgb(255 255 255 / 10%), rgb(255 255 255 / 25%));
+}
+html[data-bright-wallpaper][data-fallback-theme='dark'] .wallpaper-shade {
+  background: linear-gradient(rgb(9 15 24 / 60%), rgb(9 15 24 / 44%), rgb(9 15 24 / 60%));
+}
+html.workspace-active[data-fallback-theme='light']:has(.workspace-board) {
+  .desktop-corner-actions { color: var(--theme-text); }
+  .dock-entry[data-dock-id^='duoyu-'] .dock-tile > img,
+  .account-entry img[src='/images/user.png'],
+  .desktop-switch-entry img { filter: var(--theme-icon-filter); }
+  .dock-dot.active { background: var(--theme-text); }
+  .dock-divider { background: var(--theme-border); }
+}
+html[data-fallback-theme='dark'] .workspace-favicon > img[src='/images/github.png'] {
+  filter: brightness(0) invert(1);
 }
 .newtab {
   position: relative;
@@ -286,15 +321,25 @@ html[data-wallpaper-preview='ready'] .wallpaper-shade,
   margin: 0;
   padding: 8px;
   list-style: none;
-  border-radius: 22px;
-  color: #fff;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--suggestion-room, 55svh);
+  background: color-mix(in srgb, var(--theme-panel) 94%, transparent);
+  color: var(--theme-text);
   overflow: hidden;
+  animation: show-suggestions 160ms var(--motion-enter);
+}
+@keyframes show-suggestions {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 .suggestion-list {
   list-style: none;
   margin: 0;
   padding: 0;
   max-height: min(380px, 40svh);
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -348,12 +393,28 @@ html[data-wallpaper-preview='ready'] .wallpaper-shade,
   font-size: 12px;
 }
 .search-suggestions .search-feedback {
-  color: rgb(255 255 255 / 85%);
-  border-top-color: rgb(255 255 255 / 20%);
+  color: var(--theme-muted);
+  border-top-color: var(--theme-border);
 }
 .search-suggestions img {
-  filter: brightness(0) invert(1);
-  opacity: 0.85;
+  filter: var(--theme-icon-filter);
+  opacity: 0.72;
+}
+.search-suggestions .glass-interactive:is(:hover, :focus-visible, [aria-selected='true']) {
+  background: var(--theme-hover);
+}
+.search-suggestions [aria-selected='true'] {
+  box-shadow: inset 3px 0 var(--theme-focus);
+}
+@media (max-height: 540px) {
+  body:has(.search-suggestions) :is(.desktop-dock, .desktop-corner-actions, .home-nav-hint) {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .search-suggestions .search-feedback { display: none; }
+}
+@media (max-width: 620px) {
+  .search-suggestions li, .translation-option { font-size: 14px; gap: 10px; }
 }
 .translation-option {
   display: flex;
@@ -385,10 +446,21 @@ html[data-wallpaper-preview='ready'] .wallpaper-shade,
 }
 .wallpaper-status {
   position: fixed;
-  bottom: 52px;
-  right: 32px;
-  color: #ffffffa6;
+  top: 16px;
+  left: 22px;
+  margin: 0;
+  color: #ffffffe0;
   font-size: 12px;
+  pointer-events: none;
+}
+@media (max-width: 540px), (max-height: 480px) {
+  .wallpaper-status {
+    top: 8px;
+    left: 12px;
+    max-width: 42vw;
+    font-size: 11px;
+    line-height: 14px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -404,7 +476,7 @@ input:not([type='checkbox']):not([type='radio']):not(
     .workspace-search input
   ):not(.search-form input):not(.floating-editor input),
 textarea:not(.memo-text) {
-  border: 1px solid #c9c9c9 !important;
+  border: 1px solid var(--theme-border) !important;
 }
 input:focus,
 input:focus-visible,
@@ -412,13 +484,13 @@ textarea:focus,
 textarea:focus-visible {
   outline: none !important;
   box-shadow: none !important;
-  border-color: #c9c9c9 !important;
+  border-color: var(--theme-focus) !important;
 }
 
 /* Shared unobtrusive scrollbars; containers still control overflow visibility. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #cfcfcf transparent !important;
+  scrollbar-color: var(--theme-scrollbar) transparent !important;
 }
 *::-webkit-scrollbar {
   width: 6px;
@@ -428,11 +500,11 @@ textarea:focus-visible {
   background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background: #cfcfcf;
+  background: var(--theme-scrollbar);
   border-radius: 99px;
 }
 *::-webkit-scrollbar-thumb:hover {
-  background: #bcbcbc;
+  background: var(--theme-muted);
 }
 *::-webkit-scrollbar-button {
   display: none;

@@ -59,8 +59,9 @@ async function opened() {
   await page.waitForTimeout(470);
   const box = await page.locator('.search-box').boundingBox();
   const selector = await page.locator('.engine-selector').boundingBox();
-  assert.equal(selector.width, box.height);
-  assert.equal(selector.height, box.height);
+  // DOMRects are rounded independently at fractional CSS pixels.
+  assert.ok(Math.abs(selector.width - box.height) < 0.02);
+  assert.ok(Math.abs(selector.height - box.height) < 0.02);
   assert.equal(await page.locator('.engine-arc').count(), 0);
   assert.equal(
     await page
@@ -164,18 +165,30 @@ try {
   );
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await page.screenshot({ path: 'work/engine-wheel-desktop.png' });
+  // Sample the actual CSS transition as it begins. A delayed Playwright
+  // round trip can otherwise outlast the entire 180ms fade.
+  await page.locator('.engine-wheel').evaluate((wheel) => {
+    const choice = wheel.querySelector('.radial-choice');
+    const orbit = choice.parentElement;
+    const observer = new MutationObserver(() => {
+      if (wheel.classList.contains('is-open')) return;
+      observer.disconnect();
+      const fade = orbit.getAnimations().find((a) => a.transitionProperty === 'opacity');
+      if (!fade) return;
+      fade.currentTime = Number(fade.effect.getTiming().duration) / 2;
+      wheel.closingFrame = {
+        opacity: Number(getComputedStyle(orbit).opacity),
+        visibility: getComputedStyle(choice).visibility,
+      };
+    });
+    observer.observe(wheel, { attributes: true, attributeFilter: ['class'] });
+  });
   await page
     .getByRole('menuitemradio', { name: 'Google', exact: true })
     .click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  await page.waitForTimeout(60);
-  const closing = await page
-    .locator('.engine-wheel .radial-choice')
-    .first()
-    .evaluate((el) => ({
-      opacity: +getComputedStyle(el.parentElement).opacity,
-      visibility: getComputedStyle(el).visibility,
-    }));
+  const closing = await page.locator('.engine-wheel').evaluate((el) => el.closingFrame);
+  assert.ok(closing, 'the engine wheel must start a closing transition');
   assert.ok(
     closing.opacity > 0 && closing.opacity < 1,
     JSON.stringify(closing),

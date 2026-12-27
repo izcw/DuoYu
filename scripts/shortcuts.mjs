@@ -37,7 +37,18 @@ try {
   await expect(wheel).toHaveCount(0);
   console.log('PASS controls and cards excluded');
   await open();
-  await expect(page.locator('.wallpaper-wheel .radial-choice')).toHaveCount(8);
+  const initial = [
+    'weread',
+    'lumehub',
+    'sspai',
+    'duoyu-memo',
+    'duoyu-translate',
+    'duoyu-workspace',
+    'add',
+  ];
+  await expect(page.locator('.wallpaper-wheel .radial-choice')).toHaveCount(
+    initial.length,
+  );
   const angles = await page
     .locator('.wallpaper-wheel .radial-orbit')
     .evaluateAll((es) =>
@@ -57,6 +68,11 @@ try {
   const before = await page
     .locator('.wallpaper-wheel .radial-choice')
     .evaluateAll((es) => es.map((e) => e.dataset.item));
+  assert.deepEqual(
+    before,
+    initial,
+    'Default actions exclude the retired canvas entry',
+  );
   const a = await page.locator('[data-item=weread]').boundingBox(),
     b = await page.locator('[data-item=sspai]').boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
@@ -89,7 +105,10 @@ try {
   await page.locator('.shortcut-dialog button[type=submit]').click();
   await expect(page.locator('.shortcut-dialog')).toHaveCount(0);
   await open();
-  await expect(page.locator('.wallpaper-wheel .radial-choice')).toHaveCount(9);
+  await expect(page.locator('.wallpaper-wheel .radial-choice')).toHaveCount(
+    initial.length + 1,
+  );
+  await expect(wheel.locator('[data-item="duoyu-canvas"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(250);
   await page.mouse.move(700, 520);

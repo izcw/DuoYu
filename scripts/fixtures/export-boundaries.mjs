@@ -11,6 +11,11 @@ export async function verifyGuestExport({ page, evidence }) {
     await chrome.storage.local.set({ searchEngine: 'guest-test-engine' });
     localStorage.setItem('duoyu-layout-guest-export', 'guest-only');
     localStorage.setItem(
+      'guest-template:duoyu-layout-current-export',
+      'guest-current',
+    );
+    localStorage.setItem('duoyu-private-test', 'not-a-display-preference');
+    localStorage.setItem(
       'account:other:duoyu-layout-guest-export',
       'other-account-only',
     );
@@ -24,6 +29,11 @@ export async function verifyGuestExport({ page, evidence }) {
     const file = JSON.parse(await readFile(filename));
     assert.equal(file.storage.searchEngine, 'guest-test-engine');
     assert.equal(file.preferences['duoyu-layout-guest-export'], 'guest-only');
+    assert.equal(
+      file.preferences['duoyu-layout-current-export'],
+      'guest-current',
+    );
+    assert.ok(!JSON.stringify(file).includes('not-a-display-preference'));
     assert.ok(!JSON.stringify(file).includes('other-account-only'));
     assert.ok(!('duoyu-sync-account' in file.preferences));
     console.log(
@@ -32,6 +42,8 @@ export async function verifyGuestExport({ page, evidence }) {
   } finally {
     await page.evaluate(async (original) => {
       localStorage.removeItem('duoyu-layout-guest-export');
+      localStorage.removeItem('guest-template:duoyu-layout-current-export');
+      localStorage.removeItem('duoyu-private-test');
       localStorage.removeItem('account:other:duoyu-layout-guest-export');
       if ('searchEngine' in original) await chrome.storage.local.set(original);
       else await chrome.storage.local.remove('searchEngine');
@@ -112,7 +124,8 @@ export async function verifyExportBoundaries({ page, evidence }) {
         if (
           name === 'libraryItems' &&
           this.mode === 'readonly' &&
-          this.objectStoreNames.contains('syncMeta')
+          this.objectStoreNames.contains('preferences') &&
+          !this.objectStoreNames.contains('syncMeta')
         ) {
           localStorage.setItem('duoyu-sync-account', 'b'.repeat(64));
           globalThis.__exportAccountChanged = true;
@@ -145,6 +158,8 @@ export async function verifyExportBoundaries({ page, evidence }) {
     assert.deepEqual(normal.storage, accountPreferences);
     assert.equal(accountPreferences.glassMode, 'soft');
     assert.ok(midReadChanged);
+    assert.ok(!Object.keys(file.tables).some((key) => key.startsWith('sync')));
+    await expect(page.locator('[role=alert]')).toContainText('账号已切换');
     assert.ok(messages.some((m) => m.includes('账号已切换')));
     assert.equal(captures.length, 1);
   } finally {

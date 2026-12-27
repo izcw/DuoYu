@@ -1,11 +1,7 @@
 import { dockPages } from '../shortcuts/actions';
 import { accountStorage } from '../../shared/storage/account';
 import { ref } from 'vue';
-import {
-  DESKTOP_GRID_COLUMNS,
-  DESKTOP_GRID_CELL_HEIGHT,
-  DESKTOP_ICON_SIZE,
-} from './grid-config';
+import { DESKTOP_GRID_COLUMNS, DESKTOP_ICON_SIZE } from './grid-config';
 import type { GridStack } from 'gridstack';
 import { BoundedWidgetEngine } from '../../shared/BoundedWidgetEngine';
 import { database } from '../../shared/storage/database';
@@ -215,7 +211,8 @@ function move(event: MouseEvent | DragEvent) {
   if (dockIncomingItemId.value && overDock) {
     const container = overDock.querySelector<HTMLElement>('.dock-items');
     if (container) {
-      const x = point.x - container.getBoundingClientRect().left;
+      const x =
+        point.x - container.getBoundingClientRect().left + container.scrollLeft;
       const placeholder =
         container.querySelector<HTMLElement>('.dock-incoming');
       // Keep the slot stable while the pointer is inside its reserved space.
@@ -354,6 +351,7 @@ async function finish(event: MouseEvent | DragEvent) {
     '.library-cell-grid',
   );
   const rect = grid?.getBoundingClientRect();
+  const rows = grid?.gridstack?.opts.maxRow || 8;
   const x = rect
     ? Math.max(
         0,
@@ -363,10 +361,7 @@ async function finish(event: MouseEvent | DragEvent) {
       )
     : 0;
   const y = rect
-    ? Math.max(
-        0,
-        Math.floor((event.clientY - rect.top) / DESKTOP_GRID_CELL_HEIGHT),
-      )
+    ? Math.max(0, Math.floor((event.clientY - rect.top) / (rect.height / rows)))
     : 0;
   cancelPageDrag();
   if (!valid || (!transfer.fromFolder && transfer.target === transfer.source))
@@ -394,13 +389,16 @@ async function finish(event: MouseEvent | DragEvent) {
         const item = await database.libraryItems.get(transfer.id);
         if (!item) return;
         const siblings = await database.libraryItems
-          .filter((i) => i.pageId === transfer.target && !i.parent)
+          .where('pageId')
+          .equals(transfer.target)
+          .filter((i) => !i.parent)
           .toArray();
         let dropX = x;
         let dropY = y;
-        if (transfer.fromFolder && grid?.gridstack && rect) {
+        // A compact view has no direct mapping from pointer to desktop cells.
+        const reflow = grid?.parentElement?.classList.contains('is-reflow');
+        if ((transfer.fromFolder || reflow) && grid?.gridstack && rect) {
           const live = grid.gridstack;
-          const rows = live.opts.maxRow || 8;
           const engine = new BoundedWidgetEngine({
             column: DESKTOP_GRID_COLUMNS,
             maxRow: rows,
@@ -420,28 +418,37 @@ async function finish(event: MouseEvent | DragEvent) {
           if (!engine.willItFit(incoming))
             throw new Error('当前页面没有足够空间');
           const node = engine.addNode(incoming);
-          dropX = Math.min(DESKTOP_GRID_COLUMNS - w, x);
-          dropY = Math.max(
-            0,
-            Math.min(
-              rows - h,
-              Math.floor((event.clientY - rect.top) / (rect.height / rows)),
-            ),
-          );
-          if (
-            !engine.moveSelection(
-              new Set([item.id]),
-              dropX - node.x!,
-              dropY - node.y!,
+          if (reflow) {
+            dropX = node.x!;
+            dropY = node.y!;
+          } else {
+            dropX = Math.min(DESKTOP_GRID_COLUMNS - w, x);
+            dropY = Math.min(rows - h, y);
+            if (
+              !engine.moveSelection(
+                new Set([item.id]),
+                dropX - node.x!,
+                dropY - node.y!,
+              )
             )
-          )
-            throw new Error('当前页面没有足够空间');
-          for (const placed of engine.nodes)
-            if (placed.id !== item.id)
-              await database.libraryItems.update(placed.id!, {
+              throw new Error('当前页面没有足够空间');
+            const previous = new Map(
+              siblings.map((sibling) => [sibling.id, sibling]),
+            );
+            for (const placed of engine.nodes) {
+              if (!placed.id || placed.id === item.id) continue;
+              const before = previous.get(placed.id);
+              if (
+                !before ||
+                (before.gridX === placed.x && before.gridY === placed.y)
+              )
+                continue;
+              await database.libraryItems.update(placed.id, {
                 gridX: placed.x,
                 gridY: placed.y,
               });
+            }
+          }
         }
         await database.libraryItems.update(item.id, {
           pageId: transfer.target,

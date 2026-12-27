@@ -3,12 +3,18 @@ import { onMounted, onUnmounted } from 'vue';
 /** One delegated listener covers desktop icons and teleported editor previews. */
 export function useIconHighlight() {
   let active: HTMLElement | null = null;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let pending: PointerEvent | undefined;
+  let frame = 0;
   function tiltTarget(icon: HTMLElement) {
     return icon.matches('.cell-panel.widget-card')
       ? icon.closest<HTMLElement>('.grid-stack-item') || icon
       : icon;
   }
   function clear() {
+    if (frame) cancelAnimationFrame(frame);
+    pending = undefined;
+    frame = 0;
     active?.removeAttribute('data-highlight');
     if (active) {
       tiltTarget(active).style.setProperty('--icon-tilt-x', '0deg');
@@ -17,10 +23,22 @@ export function useIconHighlight() {
     active = null;
   }
   function move(event: PointerEvent) {
-    if (event.pointerType === 'touch' || event.buttons) {
+    if (
+      reducedMotion.matches ||
+      event.pointerType === 'touch' ||
+      event.buttons
+    ) {
       clear();
       return;
     }
+    pending = event;
+    if (!frame) frame = requestAnimationFrame(paint);
+  }
+  function paint() {
+    frame = 0;
+    const event = pending;
+    pending = undefined;
+    if (!event) return;
     const icon =
       event.target instanceof Element
         ? event.target.closest<HTMLElement>('.desktop-card-glass') ||
@@ -48,6 +66,8 @@ export function useIconHighlight() {
     const y =
       ((event.clientY - bounds.top) * active.offsetHeight) / bounds.height -
       active.clientTop;
+    const { clientWidth, clientHeight } = active;
+    if (!clientWidth || !clientHeight) return;
     active.style.setProperty('--icon-light-x', `${x}px`);
     active.style.setProperty('--icon-light-y', `${y}px`);
     // Larger cards need faster falloff; do not impose a minimum angle.
@@ -72,18 +92,20 @@ export function useIconHighlight() {
     };
     tiltTarget(active).style.setProperty(
       '--icon-tilt-x',
-      `${ease((y / active.clientHeight) * 2 - 1) * maxAngle}deg`,
+      `${ease((y / clientHeight) * 2 - 1) * maxAngle}deg`,
     );
     tiltTarget(active).style.setProperty(
       '--icon-tilt-y',
-      `${-ease((x / active.clientWidth) * 2 - 1) * maxAngle}deg`,
+      `${-ease((x / clientWidth) * 2 - 1) * maxAngle}deg`,
     );
-    active.setAttribute('data-highlight', 'true');
+    if (!active.hasAttribute('data-highlight'))
+      active.setAttribute('data-highlight', 'true');
   }
   onMounted(() => {
     document.addEventListener('pointermove', move, { passive: true });
     document.addEventListener('pointerleave', clear);
     document.addEventListener('pointerdown', clear);
+    reducedMotion.addEventListener('change', clear);
     window.addEventListener('blur', clear);
   });
   onUnmounted(() => {
@@ -91,6 +113,7 @@ export function useIconHighlight() {
     document.removeEventListener('pointermove', move);
     document.removeEventListener('pointerleave', clear);
     document.removeEventListener('pointerdown', clear);
+    reducedMotion.removeEventListener('change', clear);
     window.removeEventListener('blur', clear);
   });
 }

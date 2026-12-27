@@ -1,3 +1,4 @@
+import { idRoot } from './fixtures/id-root.mjs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import { computed, ref } from 'vue';
 
 async function controls(file, expose) {
   const source = await readFile(
-    '../DuoYu-ID/admin/src/views/duoyu/' + file,
+    idRoot + 'admin/src/views/duoyu/' + file,
     'utf8',
   );
   const script = source
@@ -36,6 +37,8 @@ async function controls(file, expose) {
     useRoute: () => route,
     useRouter: () => ({ push() {} }),
     useWindowSize: () => ({ width: ref(1440) }),
+    useElementSize: () => ({ width: ref(1120) }),
+    usePagedList: () => ({ rows: ref([]), total: ref(0) }),
     useUserStore: () => ({
       get info() {
         return { roles: roles.value };
@@ -129,7 +132,8 @@ for (const view of ['health', 'manage']) {
 }
 test('logout clears account and legacy credentials while preserving origin preferences', async () => {
   const source = await readFile(
-    '../DuoYu-ID/admin/src/components/core/layouts/art-header-bar/widget/ArtUserMenu.vue',
+    idRoot +
+      'admin/src/components/core/layouts/art-header-bar/widget/ArtUserMenu.vue',
     'utf8',
   );
   const body = source
@@ -159,7 +163,7 @@ test('logout clears account and legacy credentials while preserving origin prefe
     },
   );
   const configSource = await readFile(
-    '../DuoYu-ID/admin/src/utils/storage/storage-config.ts',
+    idRoot + 'admin/src/utils/storage/storage-config.ts',
     'utf8',
   );
   const configJS = ts.transpileModule(
@@ -209,7 +213,7 @@ test('dynamic menu opens only web URLs and keeps nested iframe destinations in t
   async function loadModule(file, bindings, expose) {
     const body = (
       await readFile(
-        '../DuoYu-ID/admin/src/utils/navigation/' + file + '.ts',
+        idRoot + 'admin/src/utils/navigation/' + file + '.ts',
         'utf8',
       )
     )
@@ -267,7 +271,7 @@ test('dynamic menu opens only web URLs and keeps nested iframe destinations in t
 test('form field paths cannot write through an object prototype', async () => {
   for (const name of ['art-form', 'art-search-bar']) {
     const src = await readFile(
-      '../DuoYu-ID/admin/src/components/core/forms/' + name + '/index.vue',
+      idRoot + 'admin/src/components/core/forms/' + name + '/index.vue',
       'utf8',
     );
     const block = src.slice(

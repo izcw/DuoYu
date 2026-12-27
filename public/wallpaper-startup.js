@@ -85,6 +85,7 @@
     root.style.backgroundPosition = 'center';
     root.style.backgroundAttachment = 'fixed';
     root.style.backgroundRepeat = 'no-repeat';
+    root.toggleAttribute('data-bright-wallpaper', preview.bright === true);
     root.dataset.wallpaperPreview = 'ready';
   } catch {
     // Invalid or unavailable preview storage must never block the new tab.

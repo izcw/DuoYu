@@ -22,6 +22,7 @@ export function useWidgetGrid(
     onDragMove?: (event: MouseEvent) => boolean | void;
     minResizeArea?: (el: GridItemHTMLElement) => number;
     fitViewport?: boolean;
+    onViewport?: (width: number, height: number) => void;
     fixedGrid?: {
       columns: number;
       rows: number;
@@ -39,6 +40,7 @@ export function useWidgetGrid(
   const HOLD_DELAY = 300;
   let grid: GridStack | null | undefined;
   let observer: ResizeObserver | undefined;
+  let animationFrame: number | undefined;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let heldItem: HTMLElement | undefined;
   let startX = 0;
@@ -137,32 +139,30 @@ export function useWidgetGrid(
   }
   function layout() {
     if (!grid || !container.value || !element.value || dragging) return;
+    const { clientWidth, clientHeight } = container.value;
+    options.onViewport?.(clientWidth, clientHeight);
     if (options.fixedGrid) {
       const { columns, rows } = options.fixedGrid;
       const cell =
         options.fixedGrid.cellWidth ??
         Math.max(
           1,
-          Math.floor(
-            Math.min(
-              container.value.clientWidth / columns,
-              container.value.clientHeight / rows,
-            ),
-          ),
+          Math.floor(Math.min(clientWidth / columns, clientHeight / rows)),
         );
       element.value.style.width = `${columns * cell}px`;
       element.value.style.flexShrink = '0';
       element.value.style.setProperty('--grid-guide-columns', String(columns));
       element.value.style.setProperty('--grid-guide-rows', String(rows));
       const height = options.fixedGrid.cellHeight ?? cell;
-      grid.cellHeight(height);
+      if (grid.getCellHeight() !== height) grid.cellHeight(height);
       if (options.fitViewport) {
         const scale = Math.min(
           1,
-          container.value.clientWidth / (columns * cell),
-          container.value.clientHeight / (rows * height),
+          clientWidth / (columns * cell),
+          clientHeight / (rows * height),
         );
         const fitted = Math.max(0.01, scale);
+        element.value.style.setProperty('--grid-scale', String(fitted));
         element.value.style.transform = `scale(${fitted})`;
         element.value.style.transformOrigin = 'center center';
         element.value.style.marginBlock = `${-(rows * height * (1 - fitted)) / 2}px`;
@@ -173,7 +173,7 @@ export function useWidgetGrid(
       options.minColumns || 1,
       Math.min(
         options.maxColumns?.() ?? 100,
-        Math.floor(container.value.clientWidth / CELL_WIDTH),
+        Math.floor(clientWidth / CELL_WIDTH),
       ),
     );
     element.value.style.width = `${columns * CELL_WIDTH}px`;
@@ -197,13 +197,16 @@ export function useWidgetGrid(
     element.value.addEventListener('mousedown', mouseDown, true);
     grid = GridStack.init(
       {
+        // onReady registers the Vue children with their saved positions in
+        // one batch. Auto-discovery would bind and then discard every card.
+        auto: !options.onReady,
         engineClass: options.fixedGrid ? BoundedWidgetEngine : undefined,
         column: options.fixedGrid?.columns || options.minColumns || 3,
         maxRow: options.fixedGrid?.rows,
         minRow: options.fixedGrid?.rows,
         cellHeight: options.cellHeight,
         margin: options.margin ?? 10,
-        animate: true,
+        animate: false,
         mode: options.mode ?? (options.preserveGaps ? 'float' : 'top'),
         disableResize: !options.resizable,
         resizable: { handles: 'se' },
@@ -262,6 +265,14 @@ export function useWidgetGrid(
     });
     layout();
     options.onReady?.(grid);
+    // Paint the restored positions once before enabling animated reordering.
+    // Otherwise every card travels from the top-left on the first render.
+    animationFrame = requestAnimationFrame(() => {
+      animationFrame = requestAnimationFrame(() => {
+        animationFrame = undefined;
+        grid?.setAnimation(true);
+      });
+    });
     observer = new ResizeObserver(layout);
     observer.observe(container.value);
     document.addEventListener('mousemove', constrainResize, true);
@@ -276,6 +287,7 @@ export function useWidgetGrid(
   });
   onUnmounted(() => {
     cancelDrag();
+    if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
     observer?.disconnect();
     element.value?.removeEventListener('mousedown', mouseDown, true);
     document.removeEventListener('mousemove', constrainResize, true);

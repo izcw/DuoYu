@@ -125,6 +125,8 @@ try {
   assert.ok(
     expanded[0] > 3 && expanded[0] <= 16 && expanded[1] > 1 && expanded[1] <= 8,
   );
+  await expect(folder).toHaveAttribute('data-width', String(expanded[0]));
+  await expect(folder).toHaveAttribute('data-height', String(expanded[1]));
   await folder.click({ button: 'right', position: { x: 20, y: 20 } });
   await page.getByRole('button', { name: '1列 × 3行', exact: true }).click();
   await expect(folder).toHaveAttribute('data-width', '1');
@@ -151,12 +153,18 @@ try {
     );
   });
   assert(bounded);
+  const scroll = await page.locator('.library-scroll').evaluate((el) => ({
+    horizontal: getComputedStyle(el).overflowX,
+    vertical: getComputedStyle(el).overflowY,
+    overflow: el.scrollHeight > el.clientHeight + 1,
+  }));
+  assert.equal(scroll.horizontal, 'hidden');
   assert.equal(
-    await page
-      .locator('.library-scroll')
-      .evaluate((el) => getComputedStyle(el).overflow),
-    'hidden',
+    scroll.vertical,
+    'auto',
+    'short screens must be able to reach all eight rows',
   );
+  assert.equal(scroll.overflow, false, 'no scrollbar when all eight rows fit');
   await folder.hover();
   const handle = await folder.locator('.ui-resizable-se').boundingBox();
   const cell = (await grid.boundingBox()).width / 16;

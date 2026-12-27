@@ -1,10 +1,11 @@
+import { idRoot } from './fixtures/id-root.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 
 async function component(name, route, returned) {
   const source = await readFile(
-    `../DuoYu-ID/admin/src/views/duoyu/${name}/index.vue`,
+    `${idRoot}admin/src/views/duoyu/${name}/index.vue`,
     'utf8',
   );
   const compiled = ts
@@ -48,6 +49,7 @@ async function component(name, route, returned) {
     useRoute: () => route,
     useRouter: () => ({ push: async (target) => navigation.push(target) }),
     onBeforeRouteLeave() {},
+    onBeforePageRefresh(fn) { assert.equal(typeof fn, 'function'); },
     onMounted() {},
     onBeforeRouteUpdate() {},
     onBeforeUnmount: (fn) => dispose.push(fn),
@@ -299,8 +301,13 @@ async function lateConfirmation() {
     fullPath: '/alpha',
     query: { id: 'alpha', role: 'role-a' },
   };
-  const h = await component('project-roles', route, 'remove,loading');
+  const h = await component('project-roles', route, 'remove,loading,roles,replacement');
   h.state.loading.value = false;
+  h.state.roles.value = [
+    { id: 'role-a', name: 'Author', user_count: 1 },
+    { id: 'next', name: 'Editor', user_count: 0 },
+  ];
+  h.state.replacement.value = 'next';
   const pending = h.state.remove();
   route.fullPath = '/beta';
   route.query.id = 'beta';

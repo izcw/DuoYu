@@ -110,25 +110,22 @@ export function useWorkspace() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
   let subscription: { unsubscribe(): void } | undefined;
+  const searchText = computed(() => query.value.trim().toLocaleLowerCase());
   const matches = (title: string, url = '') =>
-    `${title} ${url}`
-      .toLocaleLowerCase()
-      .includes(query.value.trim().toLocaleLowerCase());
-  const visibleCollections = computed(() =>
-    collections.value
-      .map((c) => ({
-        ...c,
-        tabs: matches(c.name)
-          ? c.tabs
-          : c.tabs.filter((t) => matches(t.title, t.url)),
-      }))
-      .filter((c) => !query.value.trim() || matches(c.name) || c.tabs.length),
-  );
+    `${title} ${url}`.toLocaleLowerCase().includes(searchText.value);
+  const visibleCollections = computed(() => {
+    if (!searchText.value) return collections.value;
+    return collections.value.flatMap((collection) => {
+      if (matches(collection.name)) return [collection];
+      const tabs = collection.tabs.filter((tab) => matches(tab.title, tab.url));
+      return tabs.length ? [{ ...collection, tabs }] : [];
+    });
+  });
   const visibleTabs = computed(() =>
     tabs.value.filter(
       (t) =>
         t.windowId === selectedWindow.value &&
-        matches(tabTitle(t), t.pendingUrl || t.url || ''),
+        (!searchText.value || matches(tabTitle(t), t.pendingUrl || t.url || '')),
     ),
   );
   const collapsedUngrouped = ref(new Set<string>());
@@ -203,10 +200,8 @@ export function useWorkspace() {
   async function refresh() {
     const request = ++generation;
     try {
-      const permitted = await browser.permissions.contains({
-        permissions: ['tabs'],
-      });
-      const [result, openWindows, groups] = await Promise.all([
+      const [permitted, result, openWindows, groups] = await Promise.all([
+        browser.permissions.contains({ permissions: ['tabs'] }),
         queryWorkspaceTabs(),
         browser.windows.getAll({ windowTypes: ['normal'] }),
         browser.tabGroups.query({}),
@@ -227,10 +222,10 @@ export function useWorkspace() {
           windowOptions.value[0]?.id;
       tabs.value = result.sort((a, b) => a.windowId - b.windowId || a.index - b.index);
     } catch {
-      if (!disposed)
+      if (!disposed && request === generation)
         showNotice('无法读取标签页，请重新加载扩展并允许读取标签页信息。', 'alert');
     } finally {
-      if (!disposed) tabsLoading.value = false;
+      if (!disposed && request === generation) tabsLoading.value = false;
     }
   }
   function schedule() {
@@ -455,10 +450,17 @@ export function useWorkspace() {
       showNotice('空间初始化失败，请重新打开工作区', 'alert');
     }
     if (disposed) return;
-    subscription = liveQuery(async () => ({
-      groups: await database.tabCollections.orderBy('order').toArray(),
-      spaces: await database.workspaceSpaces.orderBy('order').toArray(),
-    })).subscribe({
+    // A single read transaction keeps spaces and collections consistent and
+    // prevents Dexie's per-query cache from retaining recently closed boards.
+    subscription = liveQuery(() =>
+      database.transaction('r', database.tabCollections, database.workspaceSpaces, async () => {
+        const [groups, spaces] = await Promise.all([
+          database.tabCollections.orderBy('order').toArray(),
+          database.workspaceSpaces.orderBy('order').toArray(),
+        ]);
+        return { groups, spaces };
+      }),
+    ).subscribe({
       next(value) {
         allCollections.value = value.groups;
         spaces.value = value.spaces;

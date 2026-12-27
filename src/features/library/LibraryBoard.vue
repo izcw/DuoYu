@@ -10,8 +10,7 @@ import MenuSearch from '@icon-park/vue-next/es/icons/Search';
 import MenuSetting from '@icon-park/vue-next/es/icons/Setting';
 import { accountStorage } from '../../shared/storage/account';
 import { truncateLinkTitle } from './link-title';
-import LinkIconEditor from './LinkIconEditor.vue';
-import { defineAsyncComponent, computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { defineAsyncComponent, computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { liveQuery } from 'dexie';
 import { browser } from 'wxt/browser';
 import { database, type LibraryItem } from '../../shared/storage/database';
@@ -28,6 +27,7 @@ import EditorDialog from '../../shared/components/base/EditorDialog.vue';
 import BaseDialog from '../../shared/components/base/BaseDialog.vue';
 import { openSettings } from '../desktop/settings-state';
 const DesktopTools = defineAsyncComponent(() => import('../desktop/DesktopTools.vue'));
+const LinkIconEditor = defineAsyncComponent(() => import('./LinkIconEditor.vue'));
 import LibraryGrid from './LibraryGrid.vue';
 import { LIBRARY_GRID_ROWS } from './grid-config';
 import { mergeLibraryLinks } from './library';
@@ -186,7 +186,8 @@ async function addWidget(
     await database.libraryItems.add(item);
   });
 }
-const items = ref<LibraryItem[]>([]);
+// Each liveQuery notification replaces the whole snapshot. Edits use a separate draft.
+const items = shallowRef<LibraryItem[]>([]);
 const folder = ref('');
 const query = ref('');
 const managing = ref(false);
@@ -464,13 +465,18 @@ watch(folder, () => {
   managing.value = false;
 });
 onMounted(() => {
-  subscription = liveQuery(() =>
-    database.libraryItems.orderBy('order').toArray(),
-  ).subscribe({
+  subscription = liveQuery(() => {
+    const { pageId } = props;
+    // Legacy imports can have no pageId. Only the default page owns those rows.
+    if (pageId === 'default')
+      return database.libraryItems
+        .orderBy('order')
+        .filter((item) => !item.pageId || item.pageId === pageId)
+        .toArray();
+    return database.libraryItems.where('pageId').equals(pageId).sortBy('order');
+  }).subscribe({
     next(value) {
-      items.value = value.filter(
-        (i) => (i.pageId || 'default') === props.pageId,
-      );
+      items.value = value;
       loading.value = false;
       if (folder.value && !value.some((i) => i.id === folder.value))
         folder.value = '';
@@ -754,11 +760,11 @@ onUnmounted(() => subscription?.unsubscribe());
 .title-field {display:grid;gap:var(--editor-label-gap)}
 .title-input-row {display:flex;align-items:stretch;gap:10px}
 .title-input-row input {min-width:0;flex:1}
-.fetch-title {flex-shrink:0;height:36px;padding:0 14px;border:0;border-radius:6px;color:#333;background:#f5f5f7;font-size:13px;cursor:pointer}
+.fetch-title {flex-shrink:0;height:36px;padding:0 14px;border:0;border-radius:6px;color:var(--theme-text);background:var(--theme-control);font-size:13px;cursor:pointer}
 .fetch-title:disabled {opacity:.5;cursor:default}
 .fetch-title:hover:not(:disabled) {opacity:.7}
 .title-status {margin:0;font-size:12px;line-height:18px;color:#777}
 .input-with-icon {position:relative;display:block;flex:1;min-width:0}
 .input-with-icon input {padding-left:38px!important}
-.input-leading-icon {position:absolute;left:13px;top:9px;width:18px;height:18px;display:grid;place-items:center;font-size:17px;line-height:18px;color:#888;pointer-events:none}
+.input-leading-icon {position:absolute;left:13px;top:9px;width:18px;height:18px;display:grid;place-items:center;font-size:17px;line-height:18px;color:var(--theme-muted);pointer-events:none}
 </style>

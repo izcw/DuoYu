@@ -65,11 +65,12 @@ const { suggestions, related, loading, failed, cancel } = useSearchSuggestions(
 );
 const options = computed(() => {
   const text = query.value.trim();
+  const lower = text.toLocaleLowerCase();
   return text
     ? [
         text,
         ...suggestions.value.filter(
-          (item) => item.toLocaleLowerCase() !== text.toLocaleLowerCase(),
+          (item) => item.toLocaleLowerCase() !== lower,
         ),
       ].slice(0, 10)
     : [];
@@ -81,6 +82,52 @@ const open = computed(
     !dismissed.value &&
     !composing.value &&
     options.value.length > 0,
+);
+watch(
+  open,
+  (show, _, cleanup) => {
+    if (!show) return;
+    function updateRoom() {
+      const el = form.value;
+      if (!el) return;
+      const box = el.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const height = viewport
+        ? viewport.height + viewport.offsetTop
+        : innerHeight;
+      let edge = height;
+      // On narrow screens the corner controls can sit above the dock.
+      // Keep them reachable by keyboard while the list is open.
+      if (innerHeight > 540) {
+        const controls = document.querySelectorAll<HTMLElement>(
+          '.desktop-dock:not(.dock-hidden), .desktop-corner-actions, .home-nav-hint',
+        );
+        for (const control of controls) {
+          const rect = control.getBoundingClientRect();
+          if (
+            rect.right > box.left &&
+            rect.left < box.right &&
+            rect.top > box.bottom
+          )
+            edge = Math.min(edge, rect.top);
+        }
+      }
+      el.style.setProperty(
+        '--suggestion-room',
+        Math.max(100, edge - box.bottom - 20) + 'px',
+      );
+    }
+    updateRoom();
+    window.addEventListener('resize', updateRoom);
+    window.visualViewport?.addEventListener('resize', updateRoom);
+    document.addEventListener('desktop-page-change', updateRoom);
+    cleanup(() => {
+      window.removeEventListener('resize', updateRoom);
+      window.visualViewport?.removeEventListener('resize', updateRoom);
+      document.removeEventListener('desktop-page-change', updateRoom);
+    });
+  },
+  { flush: 'post' },
 );
 const activeIndex = computed(() =>
   selected.value === null ? -1 : options.value.indexOf(selected.value),
@@ -96,6 +143,7 @@ const feedback = computed(() =>
 );
 let compositionTimer: ReturnType<typeof setTimeout> | undefined;
 let justComposed = false;
+onUnmounted(() => clearTimeout(compositionTimer));
 watch(query, () => {
   selected.value = null;
   dismissed.value = false;
@@ -197,7 +245,6 @@ async function onKeydown(event: KeyboardEvent) {
       ?.scrollIntoView({ block: 'nearest' });
   }
 }
-onUnmounted(() => clearTimeout(compositionTimer));
 </script>
 
 <template>

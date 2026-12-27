@@ -240,6 +240,19 @@ try {
     },
   );
   await run(
+    'short 204 query is cached without sending a partial keyword',
+    (r) => r.fulfill({ status: 204 }),
+    async (p, requests) => {
+      const input = p.locator('#search-input');
+      for (let i = 0; i < 2; i++) {
+        await input.fill('vue');
+        await expect(p.getByText('暂无更多建议，回车搜索完整内容')).toBeVisible();
+        assert.equal(requests.length, 1);
+        await input.fill('');
+      }
+    },
+  );
+  await run(
     'network failure leaves direct search usable',
     (r) => r.abort(),
     async (p) => {

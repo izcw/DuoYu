@@ -1,10 +1,11 @@
+import { idRoot } from './fixtures/id-root.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 async function exportsOf(file, bindings, expose) {
   const body = (
-    await readFile('../DuoYu-ID/admin/src/utils/' + file + '.ts', 'utf8')
+    await readFile(idRoot + 'admin/src/utils/' + file + '.ts', 'utf8')
   )
     .replace(/^import .*$/gm, '')
     .replace(/^export /gm, '');

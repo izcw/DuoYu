@@ -100,11 +100,11 @@ watch(
       [
         {
           opacity: 0,
-          transform: `translateY(${slideDirection.value > 0 ? '40vh' : '-40vh'})`,
+          transform: `translateY(${slideDirection.value > 0 ? '32px' : '-32px'})`,
         },
         { opacity: 1, transform: 'translateY(0)' },
       ],
-      { duration: 550, easing: 'cubic-bezier(.22,.8,.22,1)' },
+      { duration: 290, easing: 'cubic-bezier(.2,.75,.25,1)' },
     );
   },
 );
@@ -182,11 +182,12 @@ function stepPage(direction: number) {
     class="newtab desktop-pages"
     :class="{
       'is-apps-page': page === 1,
+      'has-raised-actions': !!aboveDock,
       'is-desktop-dragging': pageDragActive,
       'is-home-quiet': page === 0 && homeQuiet,
     }"
     :data-desktop-page="page"
-    :style="{ '--page-exit-y': slideDirection > 0 ? '-40vh' : '40vh' }"
+    :style="{ '--page-exit-y': slideDirection > 0 ? '-32px' : '32px' }"
     :inert="overlayOpen"
   >
     <HomeNavigationHint v-if="page === 0 && !homeQuiet && !overlayOpen" />
@@ -305,8 +306,9 @@ function stepPage(direction: number) {
   height: 100%;
   min-height: 0;
 }
-.desktop-pages:has(.home-nav-hint.stacked) {
-  padding-bottom: 148px;
+.desktop-pages:has(.home-nav-hint.stacked),
+.desktop-pages.is-apps-page.has-raised-actions {
+  padding-bottom: 138px;
 }
 .desktop-header {
   width: 100%;
@@ -315,17 +317,12 @@ function stepPage(direction: number) {
   flex-direction: column;
   align-items: center;
   padding-top: clamp(12px, calc(16svh - 104px), 40px);
-  transition:
-    padding 550ms ease,
-    transform 550ms ease;
+  transition: transform 290ms var(--motion-enter);
   z-index: 5;
 }
 .is-apps-page .desktop-header :deep(.search-form) { margin-top: 18px; }
 .is-apps-page .desktop-header {
   padding-top: 0;
-}
-.desktop-header :deep(.clock-time) {
-  transition: font-size 350ms ease;
 }
 .is-apps-page .desktop-header :deep(.clock-time) {
   font-size: 42px;
@@ -368,8 +365,8 @@ function stepPage(direction: number) {
 .desktop-content :deep(.bottom-widgets),
 .desktop-library {
   transition:
-    transform 550ms cubic-bezier(0.22, 0.8, 0.22, 1),
-    opacity 300ms ease;
+    transform 290ms var(--motion-enter),
+    opacity 180ms ease;
 }
 .desktop-library {
   opacity: 0;
@@ -424,14 +421,66 @@ function stepPage(direction: number) {
   visibility: visible;
   transition: opacity var(--glass-focus-duration) ease;
 }
+@media (max-height: 660px) {
+  .desktop-pages {
+    padding-top: clamp(12px, calc(33svh - 188px), 32px);
+    padding-bottom: 90px;
+  }
+  .start-panel { grid-template-rows: auto 8px minmax(0, 1fr); }
+  .desktop-header { padding-top: 0; }
+  .desktop-header :deep(.clock-time) { font-size: 40px; }
+  .desktop-header :deep(.search-form) { margin-top: 14px; }
+}
+@media (max-width: 1185px) {
+  .desktop-pages:not(.is-apps-page) .desktop-content { padding-inline: 0; }
+  .desktop-pages.is-apps-page .desktop-content { padding-inline-end: 0; }
+}
 @media (max-width: 699px) {
   .desktop-pages {
     --desktop-menu-width: 54px;
     padding-inline: 12px;
   }
+  .desktop-pages.is-apps-page .desktop-header {
+    padding-inline-start: calc(var(--desktop-menu-width) + 6px - 12px);
+  }
   .desktop-content {
     padding-inline: calc(var(--desktop-menu-width) + 6px - 12px);
   }
+}
+@media (max-width: 540px) {
+  .desktop-pages { padding-top: 40px; }
+  .desktop-header { padding-top: 0; }
+  .desktop-header :deep(.clock-time) { font-size: clamp(34px, 11vw, 48px); }
+  .desktop-header :deep(.search-form) { margin-top: 16px; }
+  .desktop-top-actions { top: 8px; right: 12px; }
+  .guest-notice { font-size: 11px; max-width: 48vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-height: 480px) {
+  .desktop-pages { padding-top: 10px; }
+  .desktop-header :deep(.clock-date) { display: none; }
+  .desktop-pages:has(.home-nav-hint.stacked),
+  .desktop-pages.is-apps-page.has-raised-actions { padding-bottom: 130px; }
+  .start-panel {
+    grid-template-rows: auto 6px minmax(0, 1fr);
+  }
+  .desktop-pages .desktop-header {
+    flex-direction: row;
+    justify-content: center;
+    gap: clamp(8px, 2vw, 20px);
+  }
+  .desktop-pages .desktop-header :deep(.clock-time) {
+    font-size: clamp(20px, 5vw, 28px);
+    margin-bottom: 0.12em;
+  }
+  .desktop-pages .desktop-header :deep(.search-form) {
+    margin-top: 0;
+    min-width: 0;
+    width: min(60vw, 416px);
+  }
+  .desktop-header :deep(.search-box) { gap: 6px; }
+  .desktop-header :deep(.search-box input) { font-size: 14px; }
+  .desktop-top-actions { top: 6px; right: 12px; }
+  :global(body:has(.guest-notice, .wallpaper-status) .desktop-pages) { padding-top: 34px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .desktop-header,

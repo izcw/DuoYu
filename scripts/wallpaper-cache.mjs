@@ -91,8 +91,22 @@ async function loaded(page, width = 700) {
 try {
   await launch();
   let page = await context.newPage();
+  await page.addInitScript(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    window.wallpaperDecodes = [];
+    HTMLImageElement.prototype.decode = async function () {
+      await decode.call(this);
+      if (this.src.startsWith('blob:') && this.naturalWidth === 700)
+        window.wallpaperDecodes.push(this.src);
+    };
+  });
+  const expectSingleDecode = async () => {
+    const imageURL = await page.locator('.wallpaper img').getAttribute('src');
+    assert.deepEqual(await page.evaluate(() => window.wallpaperDecodes), [imageURL]);
+  };
   await page.goto('chrome://newtab');
   await loaded(page);
+  await expectSingleDecode();
   assert.equal((await record(page)).size, image.length);
   assert.equal(requests, 1);
   await expect
@@ -111,6 +125,7 @@ try {
   });
   await page.reload();
   await loaded(page);
+  await expectSingleDecode();
   assert.equal(requests, 1);
   assert.equal(await page.evaluate(() => window.__previewBeforeApp), true);
   await expect(page.locator('.wallpaper img')).toHaveCSS(
@@ -231,6 +246,8 @@ try {
     'data-fallback-theme',
     'dark',
   );
+  // Playwright's clock belongs to the context, including tabs opened below.
+  await timed.clock.resume();
   await timed.close();
   console.log(
     'PASS unsupported system preference switches by local time at 07:00 and 19:00',

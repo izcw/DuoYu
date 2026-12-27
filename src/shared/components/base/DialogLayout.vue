@@ -90,15 +90,35 @@ const active = defineModel<T>({ required: true });
 }
 @media (max-width: 640px) {
   .dialog-layout {
-    grid-template-columns: 130px minmax(0, 1fr);
-    gap: 16px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px;
   }
   .dialog-menu {
-    padding: 8px;
+    flex-direction: row;
+    overflow: auto hidden;
+    overscroll-behavior-inline: contain;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 12px;
   }
   .dialog-menu button {
-    gap: 6px;
-    padding: 12px 6px;
+    flex: 1 0 auto;
+    justify-content: center;
+    white-space: nowrap;
+    gap: 4px;
+    padding: 0 8px;
+    font-size: 12px;
+    border-radius: 9px;
+  }
+  .dialog-content {
+    scrollbar-gutter: auto;
+    padding-right: 0;
+  }
+}
+@media (max-width: 480px) {
+  .dialog-menu button > :first-child:not(:only-child) {
+    display: none;
   }
 }
 </style>

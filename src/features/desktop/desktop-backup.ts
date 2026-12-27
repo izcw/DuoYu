@@ -4,8 +4,8 @@ import {
   isCurrentDatabaseAccount,
 } from '../../shared/storage/database';
 import {
-  ACCOUNT_STORAGE_KEY,
   activeAccountKey,
+  scopedKey,
 } from '../../shared/storage/account';
 import { collectAssets, getAsset, ASSET_PREFIX } from '../sync/assets';
 function blobData(blob: Blob): Promise<string> {
@@ -25,11 +25,11 @@ export async function backupDesktop() {
   verifyAccount();
   const tables: Record<string, unknown[]> = {};
   // Read a consistent snapshot before encoding binary wallpaper data.
-  await database.transaction('r', database.tables, async () => {
-    for (const table of database.tables.filter(
-      (table) => !table.name.startsWith('sync'),
-    ))
+  const portableTables = database.tables.filter((table) => !table.name.startsWith('sync'));
+  await database.transaction('r', portableTables, async () => {
+    await Promise.all(portableTables.map(async (table) => {
       tables[table.name] = await table.toArray();
+    }));
   });
   tables.wallpapers = await Promise.all(
     (tables.wallpapers || []).map(async (value) => {
@@ -52,23 +52,36 @@ export async function backupDesktop() {
   // Explicit preference allowlist: authentication and future secrets must never
   // enter portable backups (or become candidates for cloud synchronization).
   const portableSettings = ['glassMode', 'searchEngine'];
-  const storage = account
-    ? Object.fromEntries(
-        (tables.preferences as { id: string; value: unknown }[])
-          .filter((row) => portableSettings.includes(row.id))
-          .map((row) => [row.id, row.value]),
-      )
-    : await browser.storage.local.get(portableSettings);
-  const prefix = account ? `account:${account}:` : '';
-  const preferences = Object.fromEntries(
-    Object.entries(localStorage)
-      .filter(
-        ([key]) =>
-          key.startsWith(prefix + 'duoyu') &&
-          key !== prefix + ACCOUNT_STORAGE_KEY,
-      )
-      .map(([key, value]) => [key.slice(prefix.length), value]),
+  const storage = Object.fromEntries(
+    (tables.preferences as { id: string; value: unknown }[])
+      .filter((row) => portableSettings.includes(row.id))
+      .map((row) => [row.id, row.value]),
   );
+  if (!account) {
+    const legacy = await browser.storage.local.get(portableSettings);
+    for (const key of portableSettings) {
+      if (!(key in storage) && key in legacy) storage[key] = legacy[key];
+    }
+  }
+  // Read only portable display preferences. Do not copy startup thumbnails,
+  // account markers, or unrelated values belonging to another desktop.
+  const preferenceKeys = new Set([
+    'duoyu-dock-order', 'duoyu-desktop-order', 'duoyu-library-page',
+    'duoyu-wallpaper-mode', 'duoyu-device-desktop', 'duoyu-theme', 'duoyu-workspace-view',
+  ]);
+  const preferences: Record<string, string> = {};
+  const keys = Object.keys(localStorage);
+  // Older guests used unscoped keys. Current guest preferences take precedence.
+  for (const prefix of account ? [scopedKey('')] : ['', scopedKey('')]) {
+    for (const key of keys) {
+      if (!key.startsWith(prefix + 'duoyu-')) continue;
+      const name = key.slice(prefix.length);
+      if (name.startsWith('duoyu-layout-') || preferenceKeys.has(name)) {
+        const value = localStorage.getItem(key);
+        if (value !== null) preferences[name] = value;
+      }
+    }
+  }
   verifyAccount();
   const blob = new Blob(
     [

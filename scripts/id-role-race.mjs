@@ -1,9 +1,10 @@
+import { idRoot } from './fixtures/id-root.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 
 const source = await readFile(
-  '../DuoYu-ID/admin/src/views/duoyu/project-roles/index.vue',
+  idRoot + 'admin/src/views/duoyu/project-roles/index.vue',
   'utf8',
 );
 const script = source
@@ -46,6 +47,7 @@ const bindings = {
   useRoute: () => route,
   useRouter: () => ({ push() {} }),
   onBeforeRouteLeave() {},
+  onBeforePageRefresh(fn) { assert.equal(typeof fn, 'function'); },
   onBeforeRouteUpdate() {},
   onBeforeUnmount: (fn) => disposers.push(fn),
   window: { addEventListener() {}, removeEventListener() {} },

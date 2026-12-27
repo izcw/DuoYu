@@ -137,10 +137,36 @@ try {
       animations: 'disabled',
       style: '.workspace-overlay { visibility: hidden !important; }',
     });
-    assert.deepEqual(
-      visible,
-      wallpaper,
-      'The empty wall must show the original wallpaper pixels',
+    // GPU compositing can round a few gradient channels by one level across
+    // two successive frames. Compare the decoded pixels, not the PNG encoding.
+    const drift = await page.evaluate(
+      async ([a, b]) => {
+        async function decode(data) {
+          const img = new Image();
+          img.src = 'data:image/png;base64,' + data;
+          await img.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        }
+        const [wall, desktop] = await Promise.all([decode(a), decode(b)]);
+        const delta = wall.map((value, index) =>
+          Math.abs(value - desktop[index]),
+        );
+        return {
+          max: Math.max(...delta),
+          mean: delta.reduce((sum, v) => sum + v, 0) / delta.length,
+        };
+      },
+      [visible.toString('base64'), wallpaper.toString('base64')],
+    );
+    assert.ok(
+      drift.max <= 1 && drift.mean < 0.1,
+      'The empty wall must show the original wallpaper pixels ' +
+        JSON.stringify(drift),
     );
   };
   const toolbar = board.locator('.memo-toolbar');

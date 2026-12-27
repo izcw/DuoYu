@@ -13,14 +13,16 @@ export async function readDesktop(
 
   // Read historical account formats without rewriting the cloud or deriving a
   // choice from a downloaded preview. Only explicit edits create a desktop row.
-  const explicit = (await database.preferences.get('wallpaperSelection'))
-    ?.value;
-  const mode = (await database.preferences.get('wallpaperMode'))?.value;
-  const shadow = await database.syncShadow.get('wallpapers:daily');
+  const [preferences, shadow, record] = await Promise.all([
+    database.preferences.bulkGet(['wallpaperSelection', 'wallpaperMode']),
+    database.syncShadow.get('wallpapers:daily'),
+    database.wallpapers.get('daily'),
+  ]);
+  const explicit = preferences[0]?.value;
+  const mode = preferences[1]?.value;
   const remote = !shadow?.deleted
     ? (shadow?.payload as { selection?: string; asset?: string } | undefined)
     : undefined;
-  const record = await database.wallpapers.get('daily');
   const custom =
     mode === 'custom' ||
     (mode === undefined &&

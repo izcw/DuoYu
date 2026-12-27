@@ -626,7 +626,7 @@ legend {
   font-size: 13px;
   font-weight: 500;
   line-height: 20px;
-  color: #444;
+  color: var(--theme-text);
 }
 .icon-preview-board {
   position: relative;
@@ -657,7 +657,7 @@ legend {
   font-size: 12px;
   line-height: 16px;
   letter-spacing: 3px;
-  color: #888;
+  color: var(--theme-muted);
   pointer-events: none;
 }
 .preview-wallpaper-clip {
@@ -723,7 +723,7 @@ legend {
   padding: 0 20px;
   margin-bottom: 10px;
   min-height: 18px;
-  color: #888;
+  color: var(--theme-muted);
   text-align: center;
   font-size: 12px;
   line-height: 18px;
@@ -733,7 +733,7 @@ input[hidden] {
 }
 p[role='alert'] {
   font-size: 12px;
-  color: #ba3535;
+  color: var(--theme-danger);
   margin: 8px 0 0;
 }
 .color-grid {

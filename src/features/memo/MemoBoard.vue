@@ -266,23 +266,32 @@ function menuKeys(event: KeyboardEvent) {
   ]?.focus();
 }
 let pendingFocus = '';
+const adding = ref(false);
 async function add() {
   const space = viewport.value;
   const point = menu.value;
-  if (!space || !point) return;
+  if (!space || view.value === 'archive' || adding.value) return;
   menu.value = undefined;
   const width = Math.max(180, Math.min(264, space.clientWidth - 20));
   const edge = canvas.world({ x: space.clientWidth, y: space.clientHeight });
   const origin = canvas.world({ x: 0, y: 0 });
-  const x = Math.max(origin.x, Math.min(point.x, edge.x - width));
-  const y = Math.max(origin.y, Math.min(point.y, edge.y - 212));
+  // A context menu supplies an anchor. The empty-state button centers the first note.
+  const left = point?.x ?? (origin.x + edge.x - width) / 2;
+  const top = point?.y ?? (origin.y + edge.y - 212) / 2;
+  const x = Math.max(origin.x, Math.min(left, edge.x - width));
+  const y = Math.max(origin.y, Math.min(top, edge.y - 212));
   const page = view.value;
   ids.value = new Set();
-  await run(async () => {
-    pendingFocus = await createMemo(x, y, width, page);
-    await nextTick();
-    focusNew();
-  });
+  adding.value = true;
+  try {
+    await run(async () => {
+      pendingFocus = await createMemo(x, y, width, page);
+      await nextTick();
+      await focusNew();
+    });
+  } finally {
+    adding.value = false;
+  }
 }
 async function focusNew() {
   if (!pendingFocus) return;
@@ -940,11 +949,18 @@ onUnmounted(() => {
           <strong>{{
             view === 'archive' ? '还没有归档便签' : '这面便签墙还是空的'
           }}</strong>
-          <span>{{
-            view === 'archive'
-              ? '归档后，可以在这里查看和还原。'
-              : '右键点击空白处，选择「新建便签」。'
-          }}</span>
+          <span v-if="view === 'archive'">归档后，可以在这里查看和还原。</span>
+          <template v-else>
+            <button
+              class="memo-create"
+              type="button"
+              :disabled="adding"
+              @click="add"
+            >
+              <span aria-hidden="true">＋</span> 新建便签
+            </button>
+            <span class="memo-create-hint">也可以右键点击空白处新建</span>
+          </template>
         </div>
         <component
           :is="view === 'archive' ? ReorderTransition : 'div'"
