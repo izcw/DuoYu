@@ -1,0 +1,76 @@
+.memo-overview {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: min(190px, calc(100% - 16px));
+  padding: 3px;
+  color: inherit;
+  z-index: 1;
+}
+.memo-map {
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  display: block;
+  width: 100%;
+  height: clamp(52px, 9vh, 86px);
+  outline: none;
+  border: 0;
+  box-shadow: none;
+}
+.memo-map:focus-visible {
+  background: var(--glass-interaction-fill);
+}
+.memo-overview rect[data-color] {
+  fill: var(--paper);
+  stroke: color-mix(in srgb, currentColor 30%, transparent);
+  stroke-width: 0.7;
+}
+.memo-overview rect.map-selected {
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.map-frame {
+  cursor: grab;
+  fill: color-mix(in srgb, currentColor 12%, transparent);
+  stroke: none;
+}
+.memo-map:active,
+.memo-map:active .map-frame {
+  cursor: grabbing;
+}
+.memo-zoom-controls,
+.memo-map-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+}
+.memo-zoom-controls input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  color: inherit;
+  accent-color: currentColor;
+  cursor: pointer;
+}
+.memo-map-actions {
+  justify-content: flex-end;
+}
+.memo-map-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.memo-zoom-controls :is(input, button):focus-visible,
+.memo-map-actions button:focus-visible {
+  outline: 2px solid currentColor !important;
+  outline-offset: 1px;
+}
+.memo-scale {
+  min-width: 36px;
+  text-align: end;
+}

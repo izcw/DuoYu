@@ -2,21 +2,17 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -42,7 +38,9 @@ try {
   await page.evaluate(
     () =>
       new Promise((resolve, reject) => {
-        const request = indexedDB.open('duoyu-account-' + localStorage.getItem('duoyu-sync-account'));
+        const request = indexedDB.open(
+          'duoyu-account-' + localStorage.getItem('duoyu-sync-account'),
+        );
         request.onsuccess = () => {
           const db = request.result;
           const tx = db.transaction('libraryItems', 'readwrite');
@@ -100,7 +98,9 @@ try {
   assert.equal(await grid.evaluate((el) => el.gridstack.engine.mode), 'float');
   async function move(id, x, y) {
     const item = page.locator(`[data-library-id="${id}"]`);
-    const handle = item.locator(id === 'free-note' ? '.note-grip' : '.cell-icon');
+    const handle = item.locator(
+      id === 'free-note' ? '.note-grip' : '.cell-icon',
+    );
     await expect(handle).toBeVisible();
     const { x: startX, y: startY, width, height } = await handle.boundingBox();
     const box = await item.boundingBox();

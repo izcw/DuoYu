@@ -49,7 +49,9 @@ async function component(name, route, returned) {
     useRoute: () => route,
     useRouter: () => ({ push: async (target) => navigation.push(target) }),
     onBeforeRouteLeave() {},
-    onBeforePageRefresh(fn) { assert.equal(typeof fn, 'function'); },
+    onBeforePageRefresh(fn) {
+      assert.equal(typeof fn, 'function');
+    },
     onMounted() {},
     onBeforeRouteUpdate() {},
     onBeforeUnmount: (fn) => dispose.push(fn),
@@ -301,7 +303,11 @@ async function lateConfirmation() {
     fullPath: '/alpha',
     query: { id: 'alpha', role: 'role-a' },
   };
-  const h = await component('project-roles', route, 'remove,loading,roles,replacement');
+  const h = await component(
+    'project-roles',
+    route,
+    'remove,loading,roles,replacement',
+  );
   h.state.loading.value = false;
   h.state.roles.value = [
     { id: 'role-a', name: 'Author', user_count: 1 },

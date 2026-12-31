@@ -2,21 +2,17 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {

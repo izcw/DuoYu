@@ -1,4 +1,4 @@
-import { shallowReactive } from 'vue';
+import { signal } from '@preact/signals-react';
 import type { Memo } from '../../shared/storage/database';
 import { memoSource } from './markdown';
 import {
@@ -8,7 +8,16 @@ import {
 } from './memo-recovery';
 
 type Draft = MemoCheckpoint & { failed: boolean; storage?: Storage };
-const writes = shallowReactive(new Map<string, Draft>());
+const writes = new Map<string, Draft>();
+const revisions = new WeakMap<
+  Memo,
+  import('@preact/signals-react').Signal<number>
+>();
+function revision(note: Memo) {
+  const version = revisions.get(note) ?? signal(0);
+  revisions.set(note, version);
+  return version;
+}
 // Keep the old live-query row readable while its replacement is in flight.
 // Once the query replaces that row its overlay can be garbage collected.
 const snapshots = new WeakMap<Memo, Draft>();
@@ -19,6 +28,7 @@ window.addEventListener('pagehide', () => {
 });
 
 export function readMemoDraft(note: Memo) {
+  void revision(note).value;
   const pending = writes.get(note.id);
   if (pending) snapshots.set(note, pending);
   const local = pending ?? snapshots.get(note);
@@ -37,6 +47,7 @@ export async function writeMemoDraft(
   let edit = writes.get(note.id);
   if (edit) {
     edit.source = source;
+    revision(note).value++;
     snapshots.set(note, edit);
     if (edit.writing !== null) return;
   } else {
@@ -44,15 +55,16 @@ export async function writeMemoDraft(
     const base = previous
       ? { ...note, title: '', body: previous.source, html: undefined }
       : note;
-    edit = shallowReactive<Draft>({
+    edit = {
       operation: crypto.randomUUID(),
       base: { ...base },
       source,
       committed: null,
       writing: null,
       failed: false,
-    });
+    };
     writes.set(note.id, edit);
+    revision(note).value++;
   }
   snapshots.set(note, edit);
   // At most one transaction per note is in flight. A fast typist's latest
@@ -65,6 +77,7 @@ export async function writeMemoDraft(
     edit.writing = null;
     if (!success) {
       edit.failed = true;
+      revision(note).value++;
       return;
     }
     edit.committed = value;

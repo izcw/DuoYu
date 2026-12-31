@@ -1,5 +1,5 @@
 // Real local OIDC server + real extension identity popup. No mail, no .env access.
-import { chromium } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { argon2Sync, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir } from 'node:fs/promises';
@@ -62,20 +62,12 @@ try {
   );
   await mkdir('work', { recursive: true });
   const extension = path.resolve('.output/chrome-mv3');
-  context = await chromium.launchPersistentContext(
-    await mkdtemp(path.resolve('work/auth-')),
-    {
-      channel: 'msedge',
-      headless: true,
-      viewport: { width: 1440, height: 1000 },
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [
-        `--load-extension=${extension}`,
-        `--disable-extensions-except=${extension}`,
-        '--enable-unsafe-swiftshader',
-      ],
-    },
-  );
+  context = await launchExtension(await mkdtemp(path.resolve('work/auth-')), {
+    headless: true,
+    viewport: { width: 1440, height: 1000 },
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
+  });
   await context.route('**/api/auth/code', (route) => route.abort());
   await context.route('**/api/service/mail', (route) => route.abort());
   await context.route('https://api.bimg.cc/**', (route) =>

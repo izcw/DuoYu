@@ -1,4 +1,10 @@
-import { nextTick } from 'vue';
+import { useState, useLayoutEffect } from 'react';
+
+export function useDragLanding() {
+  const [landing] = useState(createDragLanding);
+  useLayoutEffect(() => landing.dispose, [landing]);
+  return landing;
+}
 
 /** Transfer the browser drag image to a fixed visual, then land at the committed DOM position. */
 export function createDragLanding() {
@@ -9,12 +15,15 @@ export function createDragLanding() {
     offsetY = 0,
     x = 0,
     y = 0;
+  let generation = 0;
   let committing = false;
   let workspacePreview = false;
-  let originX = 0, originY = 0;
+  let originX = 0,
+    originY = 0;
   let animation: Animation | undefined;
   let target: HTMLElement | undefined;
   function dispose() {
+    generation++;
     document.removeEventListener('dragover', track, true);
     document.removeEventListener('mousemove', track, true);
     window.removeEventListener('blur', dispose);
@@ -28,7 +37,9 @@ export function createDragLanding() {
     committing = false;
   }
   function capture(
-    event: MouseEvent,
+    event: Pick<MouseEvent, 'clientX' | 'clientY'> & {
+      dataTransfer?: DataTransfer | null;
+    },
     source: HTMLElement,
     targetSelector: string,
     options: { transparentSurface?: boolean } = {},
@@ -36,9 +47,12 @@ export function createDragLanding() {
     dispose();
     const board = source.closest<HTMLElement>('.workspace-board');
     workspacePreview = !!board;
-    root = board ?? source.closest<HTMLDialogElement>('dialog[open]') ?? (source.closest<HTMLElement>('.desktop-dock')
-      ? document.body
-      : source.closest<HTMLElement>('.workspace-board') || document.body);
+    root =
+      board ??
+      source.closest<HTMLDialogElement>('dialog[open]') ??
+      (source.closest<HTMLElement>('.desktop-dock')
+        ? document.body
+        : source.closest<HTMLElement>('.workspace-board') || document.body);
     selector = targetSelector;
     const bounds = source.getBoundingClientRect();
     originX = event.clientX;
@@ -55,20 +69,39 @@ export function createDragLanding() {
       if (!workspacePreview) {
         const css = getComputedStyle(el);
         for (const property of css)
-          copies[index]!.style.setProperty(property, css.getPropertyValue(property));
+          copies[index]!.style.setProperty(
+            property,
+            css.getPropertyValue(property),
+          );
       } else if (!source.matches('.workspace-saved-tab, .workspace-open-tab')) {
         // Headings and sidebar entries leave their layout parent in the preview.
         // Keep its visible effects without copying every computed CSS property.
         const css = getComputedStyle(el);
-        for (const property of ['display', 'align-items', 'justify-content', 'gap',
-          'font', 'color', 'opacity', 'transform', 'filter', 'background-color',
-          'margin', 'padding', 'width', 'height']) {
-          copies[index]!.style.setProperty(property, css.getPropertyValue(property));
+        for (const property of [
+          'display',
+          'align-items',
+          'justify-content',
+          'gap',
+          'font',
+          'color',
+          'opacity',
+          'transform',
+          'filter',
+          'background-color',
+          'margin',
+          'padding',
+          'width',
+          'height',
+        ]) {
+          copies[index]!.style.setProperty(
+            property,
+            css.getPropertyValue(property),
+          );
         }
       }
       copies[index]!.removeAttribute('id');
       for (const attribute of [...copies[index]!.attributes]) {
-        if (attribute.name.startsWith('data-') && !attribute.name.startsWith('data-v-'))
+        if (attribute.name.startsWith('data-'))
           copies[index]!.removeAttribute(attribute.name);
       }
     });
@@ -92,12 +125,19 @@ export function createDragLanding() {
     // The folder grid may be scaled. Its rendered border box and the children's
     // computed CSS pixels are different coordinate spaces. Keep the original
     // layout dimensions and apply the grid scale to the entire preview.
-    if (source.matches('.folder-icon') && source.offsetWidth && source.offsetHeight) {
+    if (
+      source.matches('.folder-icon') &&
+      source.offsetWidth &&
+      source.offsetHeight
+    ) {
       Object.assign(clone.style, {
         boxSizing: 'border-box',
         width: source.offsetWidth + 'px',
         height: source.offsetHeight + 'px',
-        scale: (bounds.width / source.offsetWidth) + ' ' + (bounds.height / source.offsetHeight),
+        scale:
+          bounds.width / source.offsetWidth +
+          ' ' +
+          bounds.height / source.offsetHeight,
         transformOrigin: 'top left',
         display: 'grid',
         gridTemplateColumns: 'minmax(0, 1fr)',
@@ -119,13 +159,12 @@ export function createDragLanding() {
     blank.width = blank.height = 1;
     blank.getContext('2d')?.clearRect(0, 0, 1, 1);
     root.append(clone);
-    if (event instanceof DragEvent)
-      event.dataTransfer?.setDragImage(blank, 0, 0);
+    if (event.dataTransfer) event.dataTransfer?.setDragImage(blank, 0, 0);
     else document.addEventListener('mousemove', track, true);
     document.addEventListener('dragover', track, true);
     window.addEventListener('blur', dispose);
   }
-  function track(event: MouseEvent) {
+  function track(event: Pick<MouseEvent, 'clientX' | 'clientY'>) {
     if (committing) return;
     x = event.clientX;
     y = event.clientY;
@@ -141,6 +180,7 @@ export function createDragLanding() {
     restore: () => void,
     sync: () => Promise<void>,
   ) {
+    const token = generation;
     committing = true;
     root?.classList.add('drag-landing');
     if (clone && root) {
@@ -156,13 +196,15 @@ export function createDragLanding() {
       await action();
       await sync();
     } finally {
-      restore();
-      await nextTick();
+      if (token === generation) restore();
+
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => resolve()),
       );
-      target = root?.querySelector<HTMLElement>(selector) || undefined;
+      if (token === generation)
+        target = root?.querySelector<HTMLElement>(selector) || undefined;
       if (
+        token === generation &&
         clone &&
         target &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -186,7 +228,7 @@ export function createDragLanding() {
         clone.style.transformOrigin = 'top left';
         await animation.finished.catch(() => {});
       }
-      dispose();
+      if (token === generation) dispose();
     }
   }
   return {

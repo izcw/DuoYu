@@ -1,0 +1,172 @@
+.base-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483002;
+  background: #0004;
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(8px);
+}
+.folder-dialog-backdrop {
+  z-index: 2147483001;
+}
+.base-dialog {
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100svh - 32px);
+  overflow: auto;
+  padding: 24px;
+  border-radius: 26px;
+  border: 0;
+  color: var(--wall-ink);
+  outline: none;
+}
+.fixed-ratio-dialog {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.fixed-ratio-dialog > h2 {
+  flex-shrink: 0;
+}
+.fixed-ratio-dialog > .dialog-scroll-body {
+  flex: 1;
+}
+.base-dialog > h2 {
+  margin: 0 0 20px;
+  font-size: 20px;
+}
+
+.folder-dialog {
+  width: min(848px, calc(100vw - 32px));
+  padding: 0;
+  background: none;
+}
+.folder-dialog > h2 {
+  text-align: center;
+  margin: 0 0 20px;
+}
+.folder-dialog-content {
+  position: relative;
+  overflow: hidden;
+  padding: 24px;
+}
+
+.solid-dialog {
+  background: var(--theme-panel);
+  color: var(--theme-text);
+  box-shadow: 0 16px 60px #0003;
+}
+
+.closeable-dialog {
+  position: relative;
+  border-radius: 12px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.closeable-dialog > h2 {
+  padding-right: 44px;
+  flex-shrink: 0;
+  min-height: 32px;
+  line-height: 32px;
+}
+.dialog-scroll-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-right: 6px;
+}
+.dialog-close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--theme-control);
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+.drawer-backdrop {
+  place-items: stretch end;
+  overflow: clip;
+  background: rgb(0 0 0 / 26%);
+  backdrop-filter: none;
+}
+.drawer-backdrop .base-dialog {
+  height: 100svh;
+  max-height: none;
+  border-radius: 22px 0 0 22px;
+}
+.drawer-backdrop.is-closing {
+  background-color: transparent;
+}
+.drawer-backdrop.is-closing .base-dialog {
+  transform: translateX(100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .drawer-backdrop {
+    transition: background-color 200ms ease;
+  }
+  .drawer-backdrop .base-dialog {
+    transition: transform 360ms cubic-bezier(0.2, 0.65, 0.3, 1);
+  }
+  .drawer-backdrop.is-closing .base-dialog {
+    transition: transform 240ms ease-in;
+  }
+}
+@starting-style {
+  .drawer-backdrop {
+    background-color: transparent;
+  }
+  .drawer-backdrop .base-dialog {
+    transform: translateX(100%);
+  }
+}
+.dialog-close img {
+  filter: var(--theme-icon-filter);
+  opacity: 0.8;
+  width: 16px;
+  height: 16px;
+}
+.dialog-close:hover {
+  opacity: 0.7;
+}
+@media (max-width: 640px) {
+  .drawer-backdrop .base-dialog {
+    padding: 16px;
+    border-radius: 0;
+  }
+  .drawer-backdrop .dialog-close {
+    top: 16px;
+    right: 16px;
+  }
+  .drawer-backdrop .dialog-scroll-body {
+    padding: 0;
+    scrollbar-gutter: auto;
+  }
+  .drawer-backdrop h2 {
+    margin-bottom: 12px;
+  }
+  .folder-dialog-content {
+    padding: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .base-dialog-backdrop:not(.drawer-backdrop) > .base-dialog {
+    animation: dialog-arrive 180ms var(--motion-enter);
+  }
+  @keyframes dialog-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.99);
+    }
+  }
+}

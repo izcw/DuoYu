@@ -47,81 +47,108 @@ export async function saveLibraryItem(draft: LibraryDraft, id?: string) {
   const icon = draft.icon.trim();
   if (icon && !webUrl(icon) && !icon.startsWith('duoyu-icon:'))
     throw new Error('图标地址须为 http:// 或 https:// 网址');
-  await database.transaction('rw', database.libraryPages, database.libraryItems, async () => {
-    const previous = id ? await database.libraryItems.get(id) : undefined;
-    if (id && !previous) throw new Error('该收藏已被删除');
-    const pageId = draft.pageId || previous?.pageId || 'default';
-    if (previous && (previous.pageId || 'default') !== pageId)
-      throw new Error('该收藏已移至其他收藏页，请重新打开');
-    await requireLibraryPage(pageId);
-    if (draft.parent) {
-      const folder = await database.libraryItems.get(draft.parent);
-      if (
-        draft.kind === 'folder' ||
-        folder?.kind !== 'folder' ||
-        (folder.pageId || 'default') !== pageId
-      )
-        throw new Error('请选择有效的文件夹');
-    }
-    const all = await database.libraryItems.toArray();
-    const order =
-      previous?.parent === draft.parent
-        ? previous.order
-        : Math.max(
-            -1,
-            ...all.filter((i) => i.parent === draft.parent).map((i) => i.order),
-          ) + 1;
-    await database.libraryItems.put({
-      ...previous,
-      ...draft,
-      pageId,
-      id: id || crypto.randomUUID(),
-      name,
-      url: url || '',
-      icon,
-      order,
-      updatedAt: Date.now(),
-    });
-  });
+  await database.transaction(
+    'rw',
+    database.libraryPages,
+    database.libraryItems,
+    async () => {
+      const previous = id ? await database.libraryItems.get(id) : undefined;
+      if (id && !previous) throw new Error('该收藏已被删除');
+      const pageId = draft.pageId || previous?.pageId || 'default';
+      if (previous && (previous.pageId || 'default') !== pageId)
+        throw new Error('该收藏已移至其他收藏页，请重新打开');
+      await requireLibraryPage(pageId);
+      if (draft.parent) {
+        const folder = await database.libraryItems.get(draft.parent);
+        if (
+          draft.kind === 'folder' ||
+          folder?.kind !== 'folder' ||
+          (folder.pageId || 'default') !== pageId
+        )
+          throw new Error('请选择有效的文件夹');
+      }
+      const all = await database.libraryItems.toArray();
+      const order =
+        previous?.parent === draft.parent
+          ? previous.order
+          : Math.max(
+              -1,
+              ...all
+                .filter((i) => i.parent === draft.parent)
+                .map((i) => i.order),
+            ) + 1;
+      await database.libraryItems.put({
+        ...previous,
+        ...draft,
+        pageId,
+        id: id || crypto.randomUUID(),
+        name,
+        url: url || '',
+        icon,
+        order,
+        updatedAt: Date.now(),
+      });
+    },
+  );
 }
 export async function moveLibraryItem(
   id: string,
   parent: string,
   before?: string,
+  drop?: {
+    sourcePage: string;
+    sourceFolder: string;
+    targetPage: string;
+    index: number;
+  },
 ) {
   if (id === before) return;
   await database.transaction('rw', database.libraryItems, async () => {
     const item = await database.libraryItems.get(id);
     if (!item) return;
+    const pageId = drop?.targetPage || item.pageId || 'default';
+    if (
+      drop &&
+      (item.parent !== drop.sourceFolder ||
+        (item.pageId || 'default') !== drop.sourcePage)
+    ) {
+      throw Error('网址位置已变化，请重新拖动');
+    }
     if (parent) {
       const folder = await database.libraryItems.get(parent);
       if (
         item.kind !== 'link' ||
         folder?.kind !== 'folder' ||
-        (folder.pageId || 'default') !== (item.pageId || 'default')
+        folder.parent ||
+        (folder.pageId || 'default') !== pageId
       )
-        throw new Error('文件夹暂不支持嵌套');
+        throw new Error('目标文件夹不可用或不支持嵌套');
     }
     const siblings = (
-      await database.libraryItems.where('parent').equals(parent).sortBy('order')
-    ).filter(
-      (i) =>
-        i.id !== id && (i.pageId || 'default') === (item.pageId || 'default'),
-    );
-    const index = siblings.findIndex((i) => i.id === before);
+      await database.libraryItems.where('parent').equals(parent).toArray()
+    )
+      .filter((i) => i.id !== id && (i.pageId || 'default') === pageId)
+      .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    const index = drop?.index ?? siblings.findIndex((i) => i.id === before);
     siblings.splice(index < 0 ? siblings.length : index, 0, {
       ...item,
+      pageId,
       parent,
     });
-    await database.libraryItems.bulkPut(
-      siblings.map((entry, order) => ({
-        ...entry,
-        gridX: undefined,
-        gridY: undefined,
-        order,
-        updatedAt: Date.now(),
-      })),
-    );
+    // Preserve unaffected grid positions and avoid writing unchanged siblings.
+    const updatedAt = Date.now();
+    const changed = siblings.flatMap((entry, order) => {
+      if (entry.id !== id && entry.order === order) return [];
+      return [
+        {
+          ...entry,
+          ...(entry.id === id ? { gridX: undefined, gridY: undefined } : {}),
+          order,
+          updatedAt,
+        },
+      ];
+    });
+    await database.libraryItems.bulkPut(changed);
   });
 }
 export async function deleteLibraryItem(id: string) {
@@ -161,7 +188,7 @@ export async function resizeLibraryItem(
     const item = await database.libraryItems.get(id);
     if (item)
       await database.libraryItems.update(id, {
-        ...normalizeSize(width, height, item.kind,item.widgetSize),
+        ...normalizeSize(width, height, item.kind, item.widgetSize),
         updatedAt: Date.now(),
       });
   });

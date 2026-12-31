@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 
 export async function verifyGuestExport({ page, evidence }) {
   await page.getByRole('button', { name: '登录多鱼账号', exact: true }).click();
-  await page.getByRole('button', { name: '备份与恢复', exact: true }).click();
+  await page.getByRole('radio', { name: '备份与恢复', exact: true }).click();
   const original = await page.evaluate(async () => {
     const original = await chrome.storage.local.get('searchEngine');
     await chrome.storage.local.set({ searchEngine: 'guest-test-engine' });
@@ -58,13 +58,13 @@ export async function verifyExportBoundaries({ page, evidence }) {
   );
   assert.match(account, /^[a-f0-9]{64}$/);
   await page.getByRole('button', { name: '我的账号', exact: true }).click();
-  await page.getByRole('button', { name: '常规设置', exact: true }).click();
+  await page.getByRole('radio', { name: '常规设置', exact: true }).click();
   const glass = page.getByRole('combobox', { name: '玻璃效果', exact: true });
   await glass.click();
   await page.getByRole('option', { name: '柔和', exact: true }).click();
   await expect(glass).toBeEnabled();
   await expect(glass).toContainText('柔和');
-  await page.getByRole('button', { name: '备份与恢复', exact: true }).click();
+  await page.getByRole('radio', { name: '备份与恢复', exact: true }).click();
   const backup = page.getByRole('button', { name: '导出备份', exact: true });
   const name = 'duoyu-layout-export-scope';
   const original = await page.evaluate(
@@ -106,11 +106,15 @@ export async function verifyExportBoundaries({ page, evidence }) {
     await expect(
       page.getByText('备份文件已生成', { exact: true }),
     ).toBeVisible();
+    // Wait for GlassActionButton's success state to finish before simulating
+    // a new click. A disabled button intentionally ignores a second request.
+    await expect(backup).toBeEnabled();
     await backup.evaluate((button) => {
       localStorage.setItem('duoyu-sync-account', 'b'.repeat(64));
       button.click();
     });
     await expect(backup).toBeEnabled();
+    await expect(page.locator('[role=alert]')).toContainText('账号已切换');
     const messages = await page.locator('[role=alert]').allTextContents();
     // Change account after the initial guard, during the actual read-only
     // IndexedDB snapshot. No file should be downloaded for the old page.

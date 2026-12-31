@@ -1,0 +1,286 @@
+.guest-notice {
+  color: white;
+  text-shadow: 0 1px 4px #222;
+  font-size: 13px;
+}
+.desktop-top-actions {
+  position: fixed;
+  top: 16px;
+  right: 22px;
+  z-index: 2147483001;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.desktop-corner-actions {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 2147483001;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workspace-actions-host {
+  min-width: 0;
+}
+.workspace-actions-host .desktop-top-actions {
+  position: static;
+}
+.workspace-actions-host .guest-notice {
+  color: inherit;
+  text-shadow: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desktop-pages {
+  --desktop-menu-width: 107px;
+  width: 100%;
+  min-width: 0;
+  height: 100svh;
+  min-height: 0;
+  overflow: clip;
+  padding: clamp(48px, 6vh, 80px) 32px 100px;
+}
+.start-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  min-width: 0;
+  /* Fit the active grid into the space between the search box and the Dock. */
+  grid-template-rows: auto clamp(12px, 2svh, 24px) minmax(0, 1fr);
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.desktop-pages:has(.home-nav-hint.stacked),
+.desktop-pages.is-apps-page.has-raised-actions {
+  padding-bottom: 138px;
+}
+.desktop-header {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: clamp(12px, calc(16svh - 104px), 40px);
+  transition: transform 290ms var(--motion-enter);
+  z-index: 5;
+}
+.is-apps-page .desktop-header .search-form {
+  margin-top: 18px;
+}
+.is-apps-page .desktop-header {
+  padding-top: 0;
+}
+.is-apps-page .desktop-header .clock-time {
+  font-size: 42px;
+}
+.desktop-content {
+  min-width: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+  width: 100%;
+  padding-inline: max(0px, calc(var(--desktop-menu-width) + 6px - 32px));
+}
+.desktop-content > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 0;
+}
+.desktop-content .library-board {
+  width: 100%;
+  max-width: none;
+}
+.desktop-content .library-scroll {
+  padding: 0;
+}
+.desktop-library .library-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.desktop-library .library-grid-container {
+  /* Keep all eight rows reachable when fitting them would shrink their labels. */
+  height: auto;
+  min-height: 100%;
+  max-height: calc(var(--grid-natural-height) * 0.85);
+  aspect-ratio: var(--grid-aspect);
+}
+.desktop-content .library-search {
+  display: none;
+}
+.desktop-content .bottom-widgets,
+.desktop-library {
+  transition:
+    transform 290ms var(--motion-enter),
+    opacity 180ms ease;
+}
+.desktop-library {
+  opacity: 0;
+  pointer-events: none;
+}
+.is-apps-page .desktop-library {
+  opacity: 1;
+  pointer-events: auto;
+}
+.is-apps-page .bottom-widgets {
+  transform: translateY(var(--page-exit-y));
+  opacity: 0;
+  pointer-events: none;
+}
+.clock-action {
+  cursor: pointer;
+  border-radius: 16px;
+}
+.clock-action:focus-visible {
+  outline: 2px solid #b1eedc;
+  outline-offset: 6px;
+}
+.is-home-quiet .desktop-header {
+  transform: translateY(clamp(48px, 12vh, 120px));
+}
+.is-home-quiet .bottom-widgets {
+  opacity: 0;
+  transform: translateY(60px);
+  pointer-events: none;
+}
+.desktop-library-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--glass-focus-duration) ease,
+    visibility 0s var(--glass-focus-duration);
+}
+.desktop-library-backdrop.visible,
+body:has(
+    .bottom-widgets .ui-draggable-dragging,
+    .bottom-widgets .grid-selection-dragging,
+    .desktop-transfer-preview
+  )
+  .desktop-library-backdrop {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--glass-focus-duration) ease;
+}
+@media (max-height: 660px) {
+  .desktop-pages {
+    padding-top: clamp(12px, calc(33svh - 188px), 32px);
+    padding-bottom: 90px;
+  }
+  .start-panel {
+    grid-template-rows: auto 8px minmax(0, 1fr);
+  }
+  .desktop-header {
+    padding-top: 0;
+  }
+  .desktop-header .clock-time {
+    font-size: 40px;
+  }
+  .desktop-header .search-form {
+    margin-top: 14px;
+  }
+}
+@media (max-width: 1185px) {
+  .desktop-pages:not(.is-apps-page) .desktop-content {
+    padding-inline: 0;
+  }
+  .desktop-pages.is-apps-page .desktop-content {
+    padding-inline-end: 0;
+  }
+}
+@media (max-width: 699px) {
+  .desktop-pages {
+    --desktop-menu-width: 54px;
+    padding-inline: 12px;
+  }
+  .desktop-pages.is-apps-page .desktop-header {
+    padding-inline-start: calc(var(--desktop-menu-width) + 6px - 12px);
+  }
+  .desktop-content {
+    padding-inline: calc(var(--desktop-menu-width) + 6px - 12px);
+  }
+}
+@media (max-width: 540px) {
+  .desktop-pages {
+    padding-top: 40px;
+  }
+  .desktop-header {
+    padding-top: 0;
+  }
+  .desktop-header .clock-time {
+    font-size: clamp(34px, 11vw, 48px);
+  }
+  .desktop-header .search-form {
+    margin-top: 16px;
+  }
+  .desktop-top-actions {
+    top: 8px;
+    right: 12px;
+  }
+  .guest-notice {
+    font-size: 11px;
+    max-width: 48vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (max-height: 480px) {
+  .desktop-pages {
+    padding-top: 10px;
+  }
+  .desktop-header .clock-date {
+    display: none;
+  }
+  .desktop-pages:has(.home-nav-hint.stacked),
+  .desktop-pages.is-apps-page.has-raised-actions {
+    padding-bottom: 130px;
+  }
+  .start-panel {
+    grid-template-rows: auto 6px minmax(0, 1fr);
+  }
+  .desktop-pages .desktop-header {
+    flex-direction: row;
+    justify-content: center;
+    gap: clamp(8px, 2vw, 20px);
+  }
+  .desktop-pages .desktop-header .clock-time {
+    font-size: clamp(20px, 5vw, 28px);
+    margin-bottom: 0.12em;
+  }
+  .desktop-pages .desktop-header .search-form {
+    margin-top: 0;
+    min-width: 0;
+    width: min(60vw, 416px);
+  }
+  .desktop-header .search-box {
+    gap: 6px;
+  }
+  .desktop-header .search-box input {
+    font-size: 14px;
+  }
+  .desktop-top-actions {
+    top: 6px;
+    right: 12px;
+  }
+  body:has(.guest-notice, .wallpaper-status) .desktop-pages {
+    padding-top: 34px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-header,
+  .desktop-header .clock-time,
+  .desktop-content .bottom-widgets,
+  .desktop-library,
+  .desktop-library-backdrop {
+    transition: none;
+  }
+}

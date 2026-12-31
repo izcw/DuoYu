@@ -160,3 +160,71 @@ test('a concurrent edit committed before deletion is included in the undo snapsh
     peer.close();
   }
 });
+
+test('selection updates only changed groups and validates every target before committing', async () => {
+  await reset();
+  const saved = (id, starred = false) => ({
+    id,
+    title: id,
+    url: 'https://example.test/' + id,
+    starred,
+  });
+  await db.tabCollections.bulkPut([
+    {
+      ...row('a', 'default', 0),
+      tabs: [saved('one'), saved('two'), saved('keep')],
+    },
+    { ...row('b', 'default', 1), tabs: [saved('three', true)] },
+  ]);
+  const entries = [
+    { group: 'a', id: 'one' },
+    { group: 'a', id: 'two' },
+    { group: 'b', id: 'three' },
+  ];
+  const writes = [];
+  function record(_, key) {
+    writes.push(key);
+  }
+  db.tabCollections.hook('updating', record);
+  try {
+    await assert.rejects(
+      groups.setSavedTabsStarred(
+        [...entries, { group: 'b', id: 'gone' }],
+        true,
+      ),
+      /移除/,
+    );
+    await assert.rejects(
+      groups.setSavedTabsStarred(
+        [...entries, { group: 'gone', id: 'a' }],
+        true,
+      ),
+      /移除/,
+    );
+    assert.deepEqual(writes, []);
+    const before = await db.tabCollections.get('a');
+    assert.equal(before.updatedAt, 1);
+    assert.deepEqual(
+      before.tabs.map((t) => t.starred),
+      [false, false, false],
+    );
+    await groups.setSavedTabsStarred([...entries, entries[0]], true);
+    assert.deepEqual(writes, ['a']);
+    assert.deepEqual(
+      (await db.tabCollections.get('a')).tabs.map((t) => t.starred),
+      [true, true, false],
+    );
+    assert.equal((await db.tabCollections.get('b')).updatedAt, 1);
+    await groups.setSavedTabsStarred(entries, true);
+    assert.deepEqual(writes, ['a']);
+    await groups.setSavedTabsStarred(entries, false);
+    assert.deepEqual(writes, ['a', 'a', 'b']);
+    assert.deepEqual(
+      (await db.tabCollections.get('a')).tabs.map((t) => t.starred),
+      [false, false, false],
+    );
+    assert.equal((await db.tabCollections.get('b')).tabs[0].starred, false);
+  } finally {
+    db.tabCollections.hook('updating').unsubscribe(record);
+  }
+});

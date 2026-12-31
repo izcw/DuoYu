@@ -5,19 +5,31 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
-async function load(relative) {
+async function moduleUrl(relative) {
   const file = new URL(relative, import.meta.url);
   let source = await readFile(file, 'utf8');
   if (source.includes('from "vue"')) {
     const vue = pathToFileURL(createRequire(file).resolve('vue')).href;
     source = source.replace('from "vue"', `from ${JSON.stringify(vue)}`);
   }
+  if (file.href.startsWith(idURL.href)) {
+    for (const [, alias] of source.matchAll(/from ['"]@\/(.*?)['"]/g)) {
+      const dependency = await moduleUrl(
+        new URL('admin/src/' + alias + '.ts', idURL),
+      );
+      source = source.replace('@/' + alias, dependency);
+    }
+    source = source.replaceAll('__APP_VERSION__', JSON.stringify('3.0'));
+  }
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: 99, module: 99 },
   });
-  return import(
+  return (
     'data:text/javascript;base64,' + Buffer.from(outputText).toString('base64')
   );
+}
+async function load(file) {
+  return import(await moduleUrl(file));
 }
 const backend = await load('../../DuoYu-Backend/admin/src/api.ts');
 const identity = await load(new URL('admin/src/api/duoyu.ts', idURL));
@@ -26,7 +38,7 @@ const previousWindow = globalThis.window;
 let redirects = 0;
 globalThis.window = {
   location: {
-    assign(path) {
+    replace(path) {
       assert.equal(path, '/login');
       redirects++;
     },

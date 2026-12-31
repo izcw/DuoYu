@@ -294,9 +294,15 @@
     box-shadow 160ms ease;
 }
 
-.glass-mode-switch:has(> button:last-child:nth-child(2)) { --segments: 2; }
-.glass-mode-switch:has(> button:nth-child(2)[aria-pressed='true']) { --selected: 1; }
-.glass-mode-switch:has(> button:nth-child(3)[aria-pressed='true']) { --selected: 2; }
+.glass-mode-switch:has(> button:last-child:nth-child(2)) {
+  --segments: 2;
+}
+.glass-mode-switch:has(> button:nth-child(2)[aria-pressed='true']) {
+  --selected: 1;
+}
+.glass-mode-switch:has(> button:nth-child(3)[aria-pressed='true']) {
+  --selected: 2;
+}
 .glass-mode-switch::before {
   content: '';
   position: absolute;
@@ -306,7 +312,7 @@
   background: var(--glass-interaction-fill);
   pointer-events: none;
   transform: translateX(calc(var(--selected) * (100% + 2px)));
-  transition: transform 320ms cubic-bezier(.22,.8,.22,1);
+  transition: transform 320ms cubic-bezier(0.22, 0.8, 0.22, 1);
 }
 .glass-mode-switch > button.glass-control.glass-interactive:not(:disabled) {
   position: relative;

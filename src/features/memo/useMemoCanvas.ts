@@ -1,4 +1,6 @@
-import { computed, ref, type Ref } from 'vue';
+import { useLayoutEffect, useRef } from 'react';
+import { useSignal, useComputed, type Signal } from '@preact/signals-react';
+
 import { scopedKey } from '../../shared/storage/account';
 import type { Memo } from '../../shared/storage/database';
 
@@ -25,15 +27,15 @@ export function noteBounds(
 }
 
 export function useMemoCanvas(
-  view: Ref<string>,
-  viewport: Ref<HTMLElement | undefined>,
-  notes: Readonly<Ref<Memo[]>>,
+  view: Signal<string>,
+  viewport: Signal<HTMLElement | undefined>,
+  notes: Readonly<Signal<Memo[]>>,
 ) {
-  const camera = ref(defaultCamera());
-  const minimumScale = ref(minZoom);
-  const ids = ref(new Set<string>());
-  const spaceHeld = ref(false);
-  const gesture = ref<{
+  const camera = useSignal(defaultCamera());
+  const minimumScale = useSignal(minZoom);
+  const ids = useSignal(new Set<string>());
+  const spaceHeld = useSignal(false);
+  const gesture = useSignal<{
     pointer: number;
     pan: boolean;
     start: Point;
@@ -43,8 +45,10 @@ export function useMemoCanvas(
     previous: Set<string>;
     additive: boolean;
   }>();
+  const firstView = useRef(true);
   const key = () => scopedKey('memo-camera:' + view.value);
   function saveCamera() {
+    firstView.current = false;
     if (view.value !== 'archive')
       localStorage.setItem(
         key(),
@@ -52,6 +56,7 @@ export function useMemoCanvas(
       );
   }
   function restoreCamera() {
+    firstView.current = true;
     camera.value = defaultCamera();
     minimumScale.value = minZoom;
     try {
@@ -64,6 +69,7 @@ export function useMemoCanvas(
           data.minimumScale > 0
         )
           minimumScale.value = Math.min(minZoom, data.minimumScale);
+        firstView.current = false;
         camera.value = { x: data.x, y: data.y, scale: limitScale(data.scale) };
       }
     } catch {
@@ -108,6 +114,40 @@ export function useMemoCanvas(
     };
     saveCamera();
   }
+  // A newly synced wall can arrive from a much larger screen. Correct the
+  // initial framing only if this device has no saved view and no visible card.
+  function frameFirstView() {
+    const el = viewport.value;
+    if (
+      !firstView.current ||
+      !el?.clientWidth ||
+      !el.clientHeight ||
+      !notes.value.length ||
+      view.value === 'archive' ||
+      gesture.value
+    )
+      return;
+    firstView.current = false;
+    const bounds = el.getBoundingClientRect();
+    const map = el
+      .closest('.memo-board')
+      ?.querySelector('.memo-overview')
+      ?.getBoundingClientRect();
+    const visible = notes.value.some(
+      (n) =>
+        n.x >= 0 &&
+        n.y >= 0 &&
+        n.x + n.width <= el.clientWidth &&
+        n.y + n.height <= el.clientHeight &&
+        (!map ||
+          n.x + n.width <= map.left - bounds.left ||
+          n.y + n.height <= map.top - bounds.top),
+    );
+    if (visible) return;
+    if (notes.value.length === 1 && map) fitNotes(map);
+    else revealNote(notes.value[0]!);
+  }
+
   function fitNotes(overlay: DOMRectReadOnly) {
     const el = viewport.value;
     if (!el || !notes.value.length || gesture.value || view.value === 'archive')
@@ -173,7 +213,7 @@ export function useMemoCanvas(
     };
     saveCamera();
   }
-  const rectangle = computed(() => {
+  const rectangle = useComputed(() => {
     const g = gesture.value;
     if (!g || g.pan) return;
     return {
@@ -225,6 +265,7 @@ export function useMemoCanvas(
     const g = gesture.value;
     if (!g || event.pointerId !== g.pointer) return;
     g.current = local(event);
+    gesture.value = { ...g };
     if (g.pan) {
       camera.value = {
         ...g.origin,
@@ -274,7 +315,7 @@ export function useMemoCanvas(
     ids.value = g.previous;
     gesture.value = undefined;
   }
-  restoreCamera();
+  useLayoutEffect(restoreCamera, []);
   return {
     camera,
     minimumScale,
@@ -289,6 +330,7 @@ export function useMemoCanvas(
     fitNotes,
     revealNote,
     restoreCamera,
+    frameFirstView,
     start,
     move,
     finish,

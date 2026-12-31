@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { chromium } from '@playwright/test';
+import { launchExtension } from './test-renderer.mjs';
 
 // Invoked only by auth-isolated, against its disposable schema and local servers.
 // Both peers authenticate via the actual extension password + PKCE flow.
@@ -73,19 +73,11 @@ export async function measureAccountIsolation({
         ).rowCount,
         1,
       );
-      const ctx = await chromium.launchPersistentContext(
-        path.join(evidence, label),
-        {
-          channel: 'msedge',
-          headless: true,
-          ignoreDefaultArgs: ['--disable-extensions'],
-          args: [
-            `--ignore-certificate-errors-spki-list=${pin}`,
-            `--load-extension=${extension}`,
-            `--disable-extensions-except=${extension}`,
-          ],
-        },
-      );
+      const ctx = await launchExtension(path.join(evidence, label), {
+        headless: true,
+        extension,
+        args: [`--ignore-certificate-errors-spki-list=${pin}`],
+      });
       contexts.push(ctx);
       for (const route of [
         '**/api/auth/code',

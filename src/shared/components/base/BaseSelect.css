@@ -1,0 +1,82 @@
+.base-select {
+  position: relative;
+  min-width: 132px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--theme-text);
+}
+.select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--theme-control);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.select-trigger:hover,
+.select-trigger.expanded,
+.select-trigger:focus-visible {
+  background: var(--theme-hover);
+}
+.select-trigger:focus,
+.select-trigger:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.select-trigger:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.base-select svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+.select-trigger svg {
+  color: #8b8b93;
+  transition: transform 0.15s;
+}
+.select-trigger.expanded svg {
+  transform: rotate(180deg);
+}
+.select-options {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 100%;
+  padding: 5px;
+  box-sizing: border-box;
+  border: 1px solid #ededf0;
+  border-radius: 12px;
+  background: var(--theme-panel);
+  box-shadow: 0 8px 28px #00000014;
+  z-index: 30;
+}
+.select-options > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.select-options > div.active {
+  background: var(--theme-control);
+}
+.select-options > div[aria-selected='true'] {
+  font-weight: 600;
+}

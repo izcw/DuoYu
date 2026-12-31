@@ -1,17 +1,16 @@
 import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 const ext = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/radial-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 1800 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`],
+    extension: ext,
   },
 );
 try {

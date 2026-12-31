@@ -2,21 +2,17 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 1200 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -73,7 +69,9 @@ try {
   const searchBox = page.locator('.search-box');
   const clock = page.locator('.clock-time');
   await expect
-    .poll(() => clock.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)))
+    .poll(() =>
+      clock.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+    )
     .toBeLessThan(46);
   const compactSearch = await searchBox.boundingBox();
   const compactGrid = await grid.boundingBox();
@@ -197,7 +195,10 @@ try {
 
   const search = await page.locator('.search-form').boundingBox();
   const actions = await page.locator('.desktop-corner-actions').boundingBox();
-  assert.ok(actions.x < 25 && page.viewportSize().height - actions.y - actions.height < 25);
+  assert.ok(
+    actions.x < 25 &&
+      page.viewportSize().height - actions.y - actions.height < 25,
+  );
   await page.screenshot({ path: 'work/desktop-home-layout.png' });
   const resizeCard = page.locator('[data-library-id="home-widget-2"]');
   await resizeCard.hover();
@@ -269,16 +270,27 @@ try {
     scrollBox.y + scrollBox.height / 2,
   );
   await page.mouse.wheel(0, 600);
-  await expect.poll(() => libraryScroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-  await expect.poll(() => libraryScroll.evaluate(
-    (el) => el.scrollHeight - el.clientHeight - el.scrollTop,
-  )).toBeLessThanOrEqual(1);
-  const lastCell = await page.locator('.grid-guide-cells > span').last().boundingBox();
+  await expect
+    .poll(() => libraryScroll.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await expect
+    .poll(() =>
+      libraryScroll.evaluate(
+        (el) => el.scrollHeight - el.clientHeight - el.scrollTop,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
+  const lastCell = await page
+    .locator('.grid-guide-cells > span')
+    .last()
+    .boundingBox();
   assert.ok(lastCell.y + lastCell.height <= scrollBox.y + scrollBox.height + 1);
   await page.setViewportSize(desktopViewport);
-  await expect.poll(() => libraryScroll.evaluate(
-    (el) => el.scrollHeight - el.clientHeight,
-  )).toBe(0);
+  await expect
+    .poll(() =>
+      libraryScroll.evaluate((el) => el.scrollHeight - el.clientHeight),
+    )
+    .toBe(0);
   for (const id of ['demo-folder', 'demo-calendar', 'demo-link-10']) {
     const item = page.locator(`[data-library-id="${id}"]`);
     const label = item.locator(':scope > .tile-caption');

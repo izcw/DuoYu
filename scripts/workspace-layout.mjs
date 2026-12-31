@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 
 // Use an isolated offline profile with a populated test collection.
 await mkdir('work', { recursive: true });
@@ -10,15 +11,10 @@ const extension = path.resolve(
   process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
 );
 const profile = await mkdtemp(path.resolve('work/workspace-layout-'));
-const context = await chromium.launchPersistentContext(profile, {
-  channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
+const context = await launchExtension(profile, {
   headless: true,
   viewport: { width: 390, height: 780 },
-  ignoreDefaultArgs: ['--disable-extensions'],
-  args: [
-    '--load-extension=' + extension,
-    '--disable-extensions-except=' + extension,
-  ],
+  extension,
 });
 try {
   const worker =
@@ -103,13 +99,24 @@ try {
       ),
     );
   await expect(cards).toHaveCount(6);
-  async function checkSurfaceDuringMotion() {
-    const samples = await cards.evaluateAll((nodes) => {
-      const animations = nodes
-        .flatMap((el) => el.getAnimations({ subtree: true }))
-        .filter((animation) =>
-          animation.effect.getKeyframes().some((frame) => frame.transform),
-        );
+  async function checkSurfaceDuringMotion(label) {
+    const samples = await cards.evaluateAll(async (nodes) => {
+      // The layout action waits for the next animation frame to measure the
+      // destination. click() can resolve before that frame reaches the page.
+      const transforms = () =>
+        nodes
+          .flatMap((el) => el.getAnimations({ subtree: true }))
+          .filter((animation) =>
+            animation.effect.getKeyframes().some((frame) => frame.transform),
+          );
+      const deadline = performance.now() + 1000;
+      let animations = transforms();
+      while (!animations.length && performance.now() < deadline) {
+        await new Promise(requestAnimationFrame);
+        animations = transforms();
+      }
+      if (!animations.length)
+        throw Error('No layout transform after the view changed');
       const samples = [];
       for (const offset of [0, 0.2, 0.5, 0.8, 1]) {
         for (const animation of animations) {
@@ -138,8 +145,23 @@ try {
           }),
         );
       }
-      for (const animation of animations) animation.finish();
+      for (const animation of animations) {
+        animation.currentTime = animation.effect.getTiming().duration * 0.5;
+      }
       return samples;
+    });
+    await page.screenshot({
+      path: path.resolve('work', 'workspace-' + label + '-midpoint.png'),
+    });
+    await cards.evaluateAll((nodes) => {
+      for (const card of nodes)
+        for (const animation of card.getAnimations({ subtree: true })) {
+          if (
+            animation.playState === 'paused' &&
+            animation.effect.getKeyframes().some((frame) => frame.transform)
+          )
+            animation.finish();
+        }
     });
     for (const sample of samples.slice(0, -1)) {
       sample.forEach((card, i) => {
@@ -179,19 +201,22 @@ try {
     const icon = first.locator('.workspace-icon-slot'),
       title = first.locator('strong');
     assert.equal((await first.boundingBox()).y, (await second.boundingBox()).y);
-    assert.ok((await title.boundingBox()).x >= (await icon.boundingBox()).x + (await icon.boundingBox()).width);
+    assert.ok(
+      (await title.boundingBox()).x >=
+        (await icon.boundingBox()).x + (await icon.boundingBox()).width,
+    );
     await list.press('Enter');
     await expect.poll(moving).toBe(true);
     await grid.press('Enter');
     await expect.poll(moving).toBe(false);
     await list.click();
-    await checkSurfaceDuringMotion();
+    await checkSurfaceDuringMotion(width + '-list');
     await expect.poll(moving).toBe(false);
     assert.equal((await first.boundingBox()).x, (await second.boundingBox()).x);
     assert.ok((await second.boundingBox()).y > (await first.boundingBox()).y);
     assert.ok((await title.boundingBox()).x > (await icon.boundingBox()).x);
     await grid.click();
-    await checkSurfaceDuringMotion();
+    await checkSurfaceDuringMotion(width + '-grid');
     await search.fill('Charlie');
     await expect(cards).toHaveCount(1);
     await list.click();

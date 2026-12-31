@@ -2,21 +2,17 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1920, height: 1800 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -46,7 +42,9 @@ try {
   // evolving default home layout. All writes stay in this temporary profile.
   await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('duoyu-account-' + localStorage.getItem('duoyu-sync-account'));
+      const request = indexedDB.open(
+        'duoyu-account-' + localStorage.getItem('duoyu-sync-account'),
+      );
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });

@@ -1,92 +1,43 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-
-// Execute the production component's async handlers with controllable transport.
-// No rendered outcome is fabricated: the assertions inspect its actual ref state.
-const source = await readFile('src/features/desktop/CloudCatalog.vue', 'utf8');
-const script = source
-  .split('<script setup lang="ts">')[1]
-  .split('</script>')[0];
-const compiled = ts
-  .transpileModule(script, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-    },
-    transformers: {
-      before: [
-        () => (root) =>
-          ts.factory.updateSourceFile(
-            root,
-            root.statements.filter(
-              (statement) => !ts.isImportDeclaration(statement),
-            ),
-          ),
-      ],
-    },
-  })
-  .outputText.replace(/export\s*\{\s*\};?/g, '')
-  .replaceAll(
-    'import.meta.env.VITE_SYNC_URL',
-    JSON.stringify('https://catalog.test'),
-  );
-const props = { kind: 'widgets' };
+import { mountController } from './fixtures/react-mount.mjs';
 const requests = [];
-const dispose = [];
 const rpc = (path) =>
   new Promise((resolve, reject) => requests.push({ path, resolve, reject }));
-const state = new Function(
-  'requireAccount',
-  'ref',
-  'watch',
-  'onUnmounted',
-  'defineProps',
-  'defineEmits',
-  'useWallpaperSelection',
-  'rpc',
-  'syncNow',
-  'planJsonImport',
-  'commitJsonImport',
-  compiled + '\nreturn {load,apply,rows,busy,error,message,chosen};',
-)(
-  () => true,
-  (value) => ({ value }),
-  () => {},
-  (callback) => dispose.push(callback),
-  () => props,
-  () => () => {},
-  () => ({ value: 'daily' }),
-  rpc,
-  async () => {},
-  async () => {},
-  async () => {},
+const app = mountController(
+  'src/features/desktop/CloudCatalog.tsx',
+  'load,apply,rows,busy,error,message,chosen',
+  { kind: 'widgets' },
+  {
+    requireAccount: () => true,
+    useWallpaperSelection: () => ({ value: 'daily' }),
+    rpc,
+    syncNow: async () => {},
+    planJsonImport: async () => {},
+    commitJsonImport: async () => {},
+  },
 );
-
-const old = state.load();
-props.kind = 'templates';
-const fresh = state.load();
+const state = app.current;
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+app.render({ kind: 'templates' });
 requests[1].resolve({ items: [{ id: 'current-template' }] });
-await fresh;
+await settle();
 requests[0].resolve({ items: [{ id: 'stale-widget' }] });
-await old;
+await settle();
 assert.deepEqual(
   state.rows.value,
   [{ id: 'current-template' }],
   'Old category response overwrote current rows',
 );
 
-props.kind = 'widgets';
-const staleFailure = state.load();
+app.render({ kind: 'widgets' });
 assert.deepEqual(
   state.rows.value,
   [],
   'Previous-category rows must not remain actionable',
 );
-props.kind = 'templates';
-const pending = state.load();
+app.render({ kind: 'templates' });
 requests[2].reject(new Error('old request failed'));
-await staleFailure;
+await settle();
 assert.equal(
   state.busy.value,
   true,
@@ -94,7 +45,7 @@ assert.equal(
 );
 assert.equal(state.error.value, '');
 requests[3].reject(new Error('current request failed'));
-await pending;
+await settle();
 assert.equal(state.error.value, 'current request failed');
 assert.equal(state.busy.value, false);
 
@@ -102,8 +53,7 @@ const applying = state.apply({
   id: 'template',
   payload: { format: 'duoyu-template' },
 });
-props.kind = 'widgets';
-const newCategory = state.load();
+app.render({ kind: 'widgets' });
 requests[4].resolve({});
 await applying;
 assert.equal(state.busy.value, true, 'Old apply cleared a new category load');
@@ -113,10 +63,10 @@ assert.equal(
   'Old apply posted success to another category',
 );
 requests[5].resolve({ items: [{ id: 'new-widget' }] });
-await newCategory;
+await settle();
 
 const unmounted = state.load();
-dispose.forEach((callback) => callback());
+app.unmount();
 requests[6].resolve({ items: [{ id: 'after-unmount' }] });
 await unmounted;
 assert.deepEqual(

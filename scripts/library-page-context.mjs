@@ -2,21 +2,17 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1920, height: 1800 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -87,6 +83,32 @@ try {
   await folder.click({ button: 'right', position: { x: 10, y: 10 } });
   await page.getByRole('button', { name: '16列 × 1行', exact: true }).click();
   await expect(folder).toHaveAttribute('gs-w', '16');
+  await expect(page.locator('.grid-item-menu')).toHaveCount(0);
+  const savedWidth = await folder.evaluate(async (el) => {
+    const owner = localStorage.getItem('duoyu-sync-account');
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('duoyu-account-' + owner);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const request = db
+          .transaction('libraryItems')
+          .objectStore('libraryItems')
+          .get(el.dataset.libraryId);
+        request.onsuccess = () => resolve(request.result?.width);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+  assert.equal(
+    savedWidth,
+    16,
+    'menu completion must persist the width before reload',
+  );
   await page.reload();
   await expect(folder).toHaveAttribute('gs-w', '16');
   await page.waitForTimeout(800);

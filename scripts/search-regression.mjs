@@ -1,23 +1,20 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/search-tests-')),
   {
     channel: process.env.TEST_BROWSER_CHANNEL || 'chromium',
     headless: true,
     colorScheme: 'light',
     hasTouch: true,
-    ignoreDefaultArgs: ['--disable-extensions'],
     viewport: { width: 1440, height: 900 },
-    args: [
-      `--disable-extensions-except=${extension}`,
-      `--load-extension=${extension}`,
-    ],
+    extension,
   },
 );
 await context.route('https://api.bimg.cc/**', (route) => route.abort());
@@ -91,7 +88,9 @@ try {
     async (p) => {
       const text = '你好 & hello # /';
       await p.locator('#search-input').fill(text);
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(10);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(10);
       await expect(p.locator('.translation-option')).toBeVisible();
       assert.equal(
         await p
@@ -117,7 +116,9 @@ try {
       await p.locator('#search-input').fill('   ');
       await p.locator('#search-input').press('Enter');
       assert.equal(requests.length, 0);
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(0);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(0);
     },
   );
   await run(
@@ -128,13 +129,19 @@ try {
     },
     async (p) => {
       await p.locator('#search-input').fill('fast');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(1);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(1);
       await p.locator('#search-input').press('ArrowDown');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(10);
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option').first()).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(10);
+      await expect(
+        p
+          .getByRole('listbox', { name: 'Bing 搜索建议' })
+          .getByRole('option')
+          .first(),
+      ).toHaveAttribute('aria-selected', 'true');
       await p.locator('#search-input').press('Enter');
       await waitForSearch(p);
       assert.equal(new URL(p.searchResult.url()).searchParams.get('q'), 'fast');
@@ -148,10 +155,15 @@ try {
       }),
     async (p) => {
       await p.locator('#search-input').fill('a');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(2);
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option').nth(1)).toContainText(
-        '<img src=x onerror=alert(1)>',
-      );
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(2);
+      await expect(
+        p
+          .getByRole('listbox', { name: 'Bing 搜索建议' })
+          .getByRole('option')
+          .nth(1),
+      ).toContainText('<img src=x onerror=alert(1)>');
       assert.equal(await p.locator('.suggestion-list img').count(), 2);
     },
   );
@@ -165,11 +177,16 @@ try {
       await p.locator('#search-input').fill('old');
       await expect.poll(() => requests.includes('old')).toBe(true);
       await p.locator('#search-input').fill('new');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(10);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(10);
       await delay(400);
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option').nth(1)).toContainText(
-        'new suggestion',
-      );
+      await expect(
+        p
+          .getByRole('listbox', { name: 'Bing 搜索建议' })
+          .getByRole('option')
+          .nth(1),
+      ).toContainText('new suggestion');
     },
   );
   await run(
@@ -184,7 +201,9 @@ try {
       await expect(p.locator('#search-input')).toBeFocused();
       await expect(p.locator('#search-input')).toHaveValue('');
       await delay(300);
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(0);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(0);
     },
   );
   await run(
@@ -198,7 +217,9 @@ try {
       assert.equal(requests.length, 0);
       assert.ok(p.url().startsWith('chrome-extension:'));
       await input.dispatchEvent('compositionend');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(10);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(10);
       await input.press('Enter');
       await waitForSearch(p);
       assert.equal(
@@ -236,7 +257,9 @@ try {
         p.getByRole('status').filter({ hasText: '暂无更多建议' }),
       ).toBeVisible();
       assert.equal(requests.length, 3);
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(1);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(1);
     },
   );
   await run(
@@ -246,7 +269,9 @@ try {
       const input = p.locator('#search-input');
       for (let i = 0; i < 2; i++) {
         await input.fill('vue');
-        await expect(p.getByText('暂无更多建议，回车搜索完整内容')).toBeVisible();
+        await expect(
+          p.getByText('暂无更多建议，回车搜索完整内容'),
+        ).toBeVisible();
         assert.equal(requests.length, 1);
         await input.fill('');
       }
@@ -268,7 +293,9 @@ try {
     async (p) => {
       await p.locator('#search-input').fill('bad');
       await expect(p.getByText('联想暂不可用，仍可直接搜索')).toBeVisible();
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(1);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(1);
     },
   );
   await run(
@@ -282,7 +309,9 @@ try {
       await input.fill('oversized');
       await expect(p.getByText('联想暂不可用，仍可直接搜索')).toBeVisible();
       await input.fill('recovered');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(10);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(10);
     },
   );
   await run(
@@ -296,7 +325,9 @@ try {
       await expect(p.getByText('联想暂不可用，仍可直接搜索')).toBeVisible({
         timeout: 6000,
       });
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(1);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(1);
     },
   );
   await run(
@@ -305,14 +336,20 @@ try {
     async (p) => {
       await p.setViewportSize({ width: 390, height: 700 });
       await p.locator('#search-input').fill('keyboard');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(10);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(10);
       await p.locator('#search-input').press('Escape');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(0);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(0);
       await p.locator('#search-input').press('ArrowUp');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option').last()).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
+      await expect(
+        p
+          .getByRole('listbox', { name: 'Bing 搜索建议' })
+          .getByRole('option')
+          .last(),
+      ).toHaveAttribute('aria-selected', 'true');
       assert.ok(
         await p.locator('.suggestion-list').evaluate((el) => el.scrollTop > 0),
       );
@@ -329,7 +366,9 @@ try {
     reply,
     async (p) => {
       await p.locator('#search-input').fill('typed');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(10);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(10);
       await p.locator('#search-input').press('ArrowUp');
       await p.getByRole('button', { name: '开始搜索' }).click();
       await waitForSearch(p);
@@ -345,18 +384,31 @@ try {
     async (p) => {
       await p.setViewportSize({ width: 320, height: 740 });
       await p.locator('#search-input').fill('touch');
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(10);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(10);
       await p.locator('.clock-time').click();
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(0);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(0);
       await p.locator('#search-input').click();
-      await expect(p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option')).toHaveCount(10);
+      await expect(
+        p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option'),
+      ).toHaveCount(10);
       assert.ok(
         await p.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
-      await p.screenshot({ path: 'work/search-mobile-regression.png' });
-      await p.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option').nth(2).tap();
+      await p.screenshot({
+        animations: 'disabled',
+        path: 'work/search-mobile-regression.png',
+      });
+      await p
+        .getByRole('listbox', { name: 'Bing 搜索建议' })
+        .getByRole('option')
+        .nth(2)
+        .tap();
       await waitForSearch(p);
       assert.equal(
         new URL(p.searchResult.url()).searchParams.get('q'),

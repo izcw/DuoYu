@@ -49,7 +49,7 @@ export async function verifyImportLayout({
     },
   };
   await page.getByRole('button', { name: '我的账号', exact: true }).click();
-  await page.getByRole('button', { name: '备份与恢复', exact: true }).click();
+  await page.getByRole('radio', { name: '备份与恢复', exact: true }).click();
   await page.getByRole('button', { name: '导入备份', exact: true }).click();
   const dialog = page.getByRole('dialog', {
     name: '导入JSON文件',

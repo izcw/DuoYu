@@ -1,0 +1,16 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "jsx": "react-jsx",
+    "noUncheckedIndexedAccess": false,
+    "rootDir": "src/components/liquid-glass",
+    "outDir": "work/types/liquid-glass",
+    "tsBuildInfoFile": "work/types/liquid-glass.tsbuildinfo"
+  },
+  "include": ["src/components/liquid-glass"],
+  "exclude": ["src/components/liquid-glass/glass-dialog.tsx"]
+}

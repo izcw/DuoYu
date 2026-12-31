@@ -1,38 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-import { ref, computed, nextTick } from 'vue';
-const source = (await readFile('src/features/sync/ConflictCenter.vue', 'utf8'))
-  .split('<script setup lang="ts">')[1]
-  .split('</script>')[0]
-  .replace(/^import[\s\S]*?from ['"][^'"]+['"];\s*/gm, '');
-const code = ts
-  .transpileModule(source, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ES2022,
-    },
-  })
-  .outputText.replace(/export \{\};?/g, '');
+import { mountController } from './fixtures/react-mount.mjs';
 async function scenario(mode) {
   let rows = [{ id: 'one', createdAt: 1 }],
     applied = 0,
     refreshes = 0;
   const scope = {
-    ref,
-    computed,
-    nextTick,
-    watch: () => {},
-    onMounted: () => {},
-    onUnmounted: () => {},
-    defineModel: (name) => {
-      assert.equal(
-        name,
-        'open',
-        'ConflictCenter must match AccountPanel v-model:open',
-      );
-      return ref(false);
-    },
+    liveQuery: () => ({ subscribe: () => ({ unsubscribe() {} }) }),
     database: {
       syncShadow: { toArray: async () => [] },
       syncConflicts: {
@@ -74,10 +47,13 @@ async function scenario(mode) {
       rows = [];
     },
   };
-  const api = new Function(
-    ...Object.keys(scope),
-    code + ';return {apply,records,selected,busy,error,message,latestReady};',
-  )(...Object.values(scope));
+  const app = mountController(
+    'src/features/sync/ConflictCenter.tsx',
+    'apply,records,selected,busy,error,message,latestReady',
+    { open: false, onOpenChange() {} },
+    scope,
+  );
+  const api = app.current;
   api.records.value = rows;
   api.selected.value = 'page:home';
   await api.apply(mode === 'overflow' ? 'local' : 'cloud');
@@ -108,6 +84,7 @@ async function scenario(mode) {
     );
     assert.match(api.error.value, /放不下|空间不足/);
   }
+  app.unmount();
 }
 for (const mode of ['ok', 'error', 'changed', 'resolved', 'overflow'])
   await scenario(mode);

@@ -1,27 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-const source = await readFile('src/features/sync/JsonImportDialog.vue', 'utf8');
-const script = source
-  .split('<script setup lang="ts">')[1]
-  .split('</script>')[0];
-const compiled = ts
-  .transpileModule(script, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-    },
-    transformers: {
-      before: [
-        () => (root) =>
-          ts.factory.updateSourceFile(
-            root,
-            root.statements.filter((s) => !ts.isImportDeclaration(s)),
-          ),
-      ],
-    },
-  })
-  .outputText.replace(/export\s*\{\s*\};?/g, '');
+import { mountController } from './fixtures/react-mount.mjs';
 function deferred() {
   let resolve, reject;
   const promise = new Promise((a, b) => {
@@ -31,67 +9,37 @@ function deferred() {
   return { promise, resolve, reject };
 }
 function fixture() {
-  const open = { value: true },
-    watches = [],
-    unmounts = [],
-    plans = [],
+  const plans = [],
     writes = [];
-  const ref = (value) => ({ value });
-  const state = new Function(
-    'ref',
-    'shallowRef',
-    'computed',
-    'watch',
-    'onUnmounted',
-    'defineModel',
-    'planJsonImport',
-    'commitJsonImport',
-    'syncNow',
-    'activeAccountKey',
-    compiled +
-      '\nreturn {file,input,plan,busy,error,done,includeSettings,preview,submit};',
-  )(
-    ref,
-    ref,
-    (read) => ({
-      get value() {
-        return read();
+  const app = mountController(
+    'src/features/sync/JsonImportDialog.tsx',
+    'file,input,plan,busy,error,done,includeSettings,preview,submit',
+    { open: true, onOpenChange: () => {} },
+    {
+      MAX_BACKUP_BYTES: 50 * 1024 * 1024,
+      planJsonImport: async (content, settings) => {
+        const task = deferred();
+        plans.push({ ...task, content, settings });
+        return task.promise;
       },
-    }),
-    (target, callback) => watches.push({ target, callback }),
-    (fn) => unmounts.push(fn),
-    (name) => {
-      assert.equal(
-        name,
-        'open',
-        'Import dialog must match SettingsDialog v-model:open',
-      );
-      return open;
+      commitJsonImport: async (plan) => {
+        const task = deferred();
+        writes.push({ ...task, plan });
+        return task.promise;
+      },
+      syncNow: async () => {},
+      syncState: { peek: () => ({ error: '' }) },
+      activeAccountKey: () => 'fixture-account',
     },
-    async (content, settings) => {
-      const task = deferred();
-      plans.push({ ...task, content, settings });
-      return task.promise;
-    },
-    async (plan) => {
-      const task = deferred();
-      writes.push({ ...task, plan });
-      return task.promise;
-    },
-    async () => {},
-    () => 'fixture-account',
   );
   return {
-    ...state,
+    ...app.current,
     plans,
     writes,
-    setOpen(value) {
-      open.value = value;
-      watches.find((w) => w.target === open).callback(value);
+    setOpen(open) {
+      app.render({ open, onOpenChange: () => {} });
     },
-    unmount() {
-      unmounts.forEach((fn) => fn());
-    },
+    unmount: app.unmount,
   };
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));

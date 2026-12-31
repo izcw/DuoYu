@@ -1,21 +1,17 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/library-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 900 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -115,13 +111,7 @@ try {
     await wheel
       .locator('[data-item]')
       .evaluateAll((nodes) => nodes.map((n) => n.dataset.item)),
-    [
-      'custom',
-      'duoyu-memo',
-      'duoyu-translate',
-      'duoyu-workspace',
-      'add',
-    ],
+    ['custom', 'duoyu-memo', 'duoyu-translate', 'duoyu-workspace', 'add'],
   );
   const initialTabCount = (await page.evaluate(() => chrome.tabs.query({})))
     .length;
@@ -129,7 +119,10 @@ try {
   await wheel.getByRole('menuitem', { name: '便签', exact: true }).click();
   await expect(wheel).toHaveCount(0);
   await expect(page.locator('.workspace-overlay')).toBeVisible();
-  assert.equal((await page.evaluate(() => chrome.tabs.query({}))).length, initialTabCount);
+  assert.equal(
+    (await page.evaluate(() => chrome.tabs.query({}))).length,
+    initialTabCount,
+  );
   await page.keyboard.press('Escape');
   await expect(page.locator('.workspace-overlay')).toHaveCount(0);
   await showWheel();

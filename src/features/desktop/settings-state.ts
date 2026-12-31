@@ -1,8 +1,8 @@
-import { ref } from 'vue';
+import { signal } from '@preact/signals-react';
 export type SettingsSection = 'account' | 'general' | 'backup';
-export const settingsOpen = ref(false);
-export const settingsSection = ref<SettingsSection>('general');
-export const settingsPage = ref('home');
+export const settingsOpen = signal(false);
+export const settingsSection = signal<SettingsSection>('general');
+export const settingsPage = signal('home');
 export function openSettings(
   section: SettingsSection = 'general',
   pageId?: string,

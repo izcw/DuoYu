@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 const ext = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/widget-tests-')),
   {
-    channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
     headless: true,
     hasTouch: true,
     viewport: { width: 1440, height: 900 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`],
+    extension: ext,
   },
 );
 try {

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import ts from 'typescript';
-import { reactive, isProxy } from 'vue';
+import { types } from 'node:util';
+const { isProxy } = types;
+const reactive = (row) =>
+  new Proxy({ ...row, nested: new Proxy(row.nested, {}) }, {});
 await mkdir('work/conflict-preview-test', { recursive: true });
 for (const [name, source] of [
   ['grid-config', 'src/features/library/grid-config.ts'],
@@ -252,6 +255,21 @@ console.log(
   assert.equal(linked.length, 1);
   assert.equal(linked[0].records.length, 4);
   assert.deepEqual(linked[0].menus, ['page:home', 'page:work']);
+  let calls = 0;
+  const many = Array.from({ length: 400 }, (_, i) =>
+    record('op-' + i, i, [{ ...rename, id: 'item-' + i }]),
+  );
+  const bulk = groupPreviewMenus(
+    many,
+    (r) => {
+      calls++;
+      return r.changes;
+    },
+    [{ table: 'tabCollections', id: 'old', deleted: true, payload: null }],
+  );
+  assert.equal(calls, many.length);
+  assert.equal(bulk[0].changes.length, 400);
+  assert.equal(bulk[0].records.length, 400);
   console.log(
     'PASS menu grouping, folder ownership, atomic cross-menu moves, chronological field merge and deletion',
   );

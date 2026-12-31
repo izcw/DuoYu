@@ -16,7 +16,7 @@ export async function verifyImportBoundaries({
   assert.match(account, /^[a-f0-9]{64}$/);
   const results = [];
   await page.getByRole('button', { name: '我的账号', exact: true }).click();
-  await page.getByRole('button', { name: '备份与恢复', exact: true }).click();
+  await page.getByRole('radio', { name: '备份与恢复', exact: true }).click();
   for (const [index, scenario] of [
     'account-switch',
     'transaction-abort',

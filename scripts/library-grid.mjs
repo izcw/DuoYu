@@ -2,21 +2,17 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -106,10 +102,13 @@ try {
   const from = page.locator('[data-library-id="demo-link-11"]'),
     to = page.locator('[data-library-id="demo-link-10"]');
   async function dragLink(xRatio, yRatio) {
-    const a = await from.boundingBox(), b = await to.boundingBox();
+    const a = await from.boundingBox(),
+      b = await to.boundingBox();
     await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
     await page.mouse.down();
-    await page.mouse.move(b.x + b.width * xRatio, b.y + b.height * yRatio, { steps: 18 });
+    await page.mouse.move(b.x + b.width * xRatio, b.y + b.height * yRatio, {
+      steps: 18,
+    });
     await page.mouse.up();
   }
   await dragLink(0.1, 0.4);
@@ -212,7 +211,9 @@ try {
   await page.screenshot({ path: 'work/library-grid.png' });
   await page.evaluate(async () => {
     await new Promise((resolve, reject) => {
-      const open = indexedDB.open('duoyu-account-' + localStorage.getItem('duoyu-sync-account'));
+      const open = indexedDB.open(
+        'duoyu-account-' + localStorage.getItem('duoyu-sync-account'),
+      );
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;

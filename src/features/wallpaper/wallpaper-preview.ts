@@ -3,7 +3,7 @@ const PREVIEW_KEY = 'duoyu:wallpaper-preview';
 const MAX_PREVIEW_LENGTH = 180_000;
 
 // Measure a tiny sample once per wallpaper. Reuse its tone when the thumbnail
-// is shown before Vue mounts so icons and text don't flash the wrong color.
+// is shown before React mounts so icons and text don't flash the wrong color.
 function isBright(canvas: HTMLCanvasElement) {
   const sample = document.createElement('canvas');
   sample.width = 16;

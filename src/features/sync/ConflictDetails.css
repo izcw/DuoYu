@@ -1,0 +1,39 @@
+.conflict-details {
+  margin: 0;
+  padding: 8px 14px;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.conflict-details li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+.conflict-details li + li {
+  border-top: 1px solid var(--theme-border);
+  margin-top: 4px;
+  padding-top: 6px;
+}
+.conflict-details span {
+  color: var(--theme-muted);
+  font-size: 12px;
+}
+.conflict-details strong,
+.conflict-details span {
+  max-height: 4.5em;
+  overflow: auto;
+  max-width: 100%;
+}
+.conflict-pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+  font-size: 13px;
+}

@@ -1,10 +1,72 @@
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'wxt';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createPublicKey } from 'node:crypto';
 import distributionIdentity from './extension-identity.json';
 
+// Keep upstream files byte-identical. The worker links the exact same
+// program so the GPU driver can reuse it when React enables the glass.
+function glassProgram() {
+  const source = readFileSync('src/components/liquid-glass/engine.ts', 'utf8');
+  function shader(name: 'VERTEX' | 'FRAGMENT') {
+    const marker = 'const ' + name + ' = `';
+    const start = source.indexOf(marker);
+    const end = source.indexOf('`', start + marker.length);
+    const code = source
+      .slice(start + marker.length, end)
+      .replaceAll('\r\n', '\n');
+    if (
+      start < 0 ||
+      end < 0 ||
+      !code.startsWith('#version 300 es') ||
+      code.includes('${')
+    )
+      throw new Error(
+        'Check Liquid Glass program after upstream update: ' + name,
+      );
+    return code;
+  }
+  return { vertex: shader('VERTEX'), fragment: shader('FRAGMENT') };
+}
+
 export default defineConfig({
   srcDir: 'src',
-  modules: ['@wxt-dev/module-vue'],
+  modules: ['@wxt-dev/module-react'],
+  vite: () => ({
+    define: { __DUOYU_GLASS_PROGRAM__: JSON.stringify(glassProgram()) },
+    plugins: [
+      tailwindcss(),
+      {
+        name: 'duoyu-bundled-licenses',
+        config(config) {
+          // WXT builds the worker and UI independently into one directory.
+          const entry = config.build?.lib ? 'background' : 'pages';
+          return {
+            build: { license: { fileName: 'licenses/' + entry + '.md' } },
+          };
+        },
+      },
+      {
+        name: 'duoyu-glass-first-paint',
+        enforce: 'pre',
+        resolveId(id, importer) {
+          // These two React wrappers pass only the kit's disabled prop.
+          // Avoid changing other imports or resolving the wrappers recursively.
+          if (
+            !importer
+              ?.replaceAll('\\', '/')
+              .includes('/src/components/liquid-glass/')
+          )
+            return;
+          if (id === './glass-layer')
+            return resolve('src/shared/glass/GlassLayer.tsx');
+          if (id === './glass-lens')
+            return resolve('src/shared/glass/GlassLens.tsx');
+        },
+      },
+    ],
+  }),
   manifest: () => {
     const issuerValue = process.env.VITE_AUTH_ISSUER?.trim();
     if (!issuerValue) {

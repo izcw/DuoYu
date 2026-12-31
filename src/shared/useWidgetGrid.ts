@@ -1,12 +1,14 @@
-import { onMounted, onUnmounted, type Ref } from 'vue';
+import { useLayoutEffect, useRef } from 'react';
+import { type Signal } from '@preact/signals-react';
+
 import { GridStack, type GridItemHTMLElement } from 'gridstack';
 import 'gridstack/dist/gridstack.min.css';
 import './widget-grid.css';
 import { BoundedWidgetEngine } from './BoundedWidgetEngine';
 
 export function useWidgetGrid(
-  element: Ref<HTMLElement | null>,
-  container: Ref<HTMLElement | null>,
+  element: Signal<HTMLElement | undefined>,
+  container: Signal<HTMLElement | undefined>,
   options: {
     cellWidth: number;
     cellHeight: number;
@@ -32,23 +34,25 @@ export function useWidgetGrid(
     onDragStart?: (el: GridItemHTMLElement) => void;
     onReady?: (grid: GridStack) => void;
     onStop?: (grid: GridStack) => void;
+    onCancel: (grid: GridStack) => void;
     onResize?: (grid: GridStack, el: GridItemHTMLElement) => void;
     onResizeProgress?: (grid: GridStack, el: GridItemHTMLElement) => void;
   },
 ) {
   const CELL_WIDTH = options.cellWidth;
   const HOLD_DELAY = 300;
-  let grid: GridStack | null | undefined;
-  let observer: ResizeObserver | undefined;
-  let animationFrame: number | undefined;
-  let holdTimer: ReturnType<typeof setTimeout> | undefined;
-  let heldItem: HTMLElement | undefined;
-  let startX = 0;
-  let startY = 0;
-  let armed = false;
-  let dragging = false;
-
-  let resizeStart:
+  const grid = useRef<GridStack | null | undefined>(undefined);
+  const observer = useRef<ResizeObserver | undefined>(undefined);
+  const animationFrame = useRef<number | undefined>(undefined);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const heldItem = useRef<HTMLElement | undefined>(undefined);
+  const startX = useRef(0);
+  const startY = useRef(0);
+  const armed = useRef(false);
+  const dragging = useRef(false);
+  const resizeStart = useRef<
     | {
         el: GridItemHTMLElement;
         x: number;
@@ -56,16 +60,17 @@ export function useWidgetGrid(
         width: number;
         height: number;
       }
-    | undefined;
+    | undefined
+  >(undefined);
   function constrainResize(event: MouseEvent | TouchEvent) {
-    if (!resizeStart || !grid) return;
+    if (!resizeStart.current || !grid.current) return;
     const point = 'touches' in event ? event.touches[0] : event;
     if (!point) return;
-    const { el, x, y, width, height } = resizeStart;
+    const { el, x, y, width, height } = resizeStart.current;
     const area = options.minResizeArea?.(el) || 1;
     const scale = el.getBoundingClientRect().width / el.offsetWidth || 1;
-    const cw = grid.cellWidth(),
-      ch = grid.getCellHeight(true);
+    const cw = grid.current.cellWidth(),
+      ch = grid.current.getCellHeight(true);
     let w = Math.max(1, Math.round((width + (point.clientX - x) / scale) / cw));
     let h = Math.max(
       1,
@@ -81,10 +86,10 @@ export function useWidgetGrid(
       .resizable(el, 'option', 'minHeight', ch * Math.ceil(area / w));
   }
   function clearHold() {
-    clearTimeout(holdTimer);
-    heldItem?.classList.remove('hold-pending', 'ui-draggable-armed');
-    heldItem = undefined;
-    armed = false;
+    clearTimeout(holdTimer.current);
+    heldItem.current?.classList.remove('hold-pending', 'ui-draggable-armed');
+    heldItem.current = undefined;
+    armed.current = false;
   }
   function mouseDown(event: MouseEvent) {
     // GridStack already implements a 300ms touch hold. Only delay real mouse input;
@@ -103,12 +108,12 @@ export function useWidgetGrid(
     event.preventDefault();
     clearHold();
     const item = card.closest<HTMLElement>('.grid-stack-item')!;
-    heldItem = item;
-    startX = event.clientX;
-    startY = event.clientY;
+    heldItem.current = item;
+    startX.current = event.clientX;
+    startY.current = event.clientY;
     item.classList.add('hold-pending');
-    holdTimer = setTimeout(() => {
-      armed = true;
+    holdTimer.current = setTimeout(() => {
+      armed.current = true;
       item.classList.remove('hold-pending');
       item.classList.add('ui-draggable-armed');
       card.dispatchEvent(
@@ -117,28 +122,32 @@ export function useWidgetGrid(
           cancelable: true,
           button: 0,
           buttons: 1,
-          clientX: startX,
-          clientY: startY,
+          clientX: startX.current,
+          clientY: startY.current,
           view: window,
         }),
       );
     }, HOLD_DELAY);
   }
   function mouseMove(event: MouseEvent) {
-    if (dragging) {
+    if (dragging.current) {
       const merge = options.onDragMove?.(event);
-      if (grid?.engine instanceof BoundedWidgetEngine)
-        grid.engine.setMergeHover(merge === true);
+      if (grid.current?.engine instanceof BoundedWidgetEngine)
+        grid.current.engine.setMergeHover(merge === true);
     }
     if (
-      heldItem &&
-      !armed &&
-      Math.hypot(event.clientX - startX, event.clientY - startY) > 8
+      heldItem.current &&
+      !armed.current &&
+      Math.hypot(
+        event.clientX - startX.current,
+        event.clientY - startY.current,
+      ) > 8
     )
       clearHold();
   }
   function layout() {
-    if (!grid || !container.value || !element.value || dragging) return;
+    if (!grid.current || !container.value || !element.value || dragging.current)
+      return;
     const { clientWidth, clientHeight } = container.value;
     options.onViewport?.(clientWidth, clientHeight);
     if (options.fixedGrid) {
@@ -154,7 +163,8 @@ export function useWidgetGrid(
       element.value.style.setProperty('--grid-guide-columns', String(columns));
       element.value.style.setProperty('--grid-guide-rows', String(rows));
       const height = options.fixedGrid.cellHeight ?? cell;
-      if (grid.getCellHeight() !== height) grid.cellHeight(height);
+      if (grid.current.getCellHeight() !== height)
+        grid.current.cellHeight(height);
       if (options.fitViewport) {
         const scale = Math.min(
           1,
@@ -177,27 +187,54 @@ export function useWidgetGrid(
       ),
     );
     element.value.style.width = `${columns * CELL_WIDTH}px`;
-    if (grid.getColumn() !== columns) grid.column(columns, 'move');
+    if (grid.current.getColumn() !== columns)
+      grid.current.column(columns, 'move');
   }
+  const cancelling = useRef(false);
   function cancelDrag() {
-    document.dispatchEvent(
-      new MouseEvent('mouseup', { bubbles: true, button: 0, view: window }),
-    );
-    clearHold();
+    if (cancelling.current) return;
+    // An idle grid must not turn a different gesture's blur/unmount into a
+    // successful drop. GridStack only needs mouseup once it owns the press.
+    if (!armed.current && !dragging.current && !resizeStart.current) {
+      clearHold();
+      return;
+    }
+    const moved = dragging.current || !!resizeStart.current;
+    // GridStack releases document listeners in its mouseup handler. Ignore
+    // stop callbacks during this release and restore *all* displaced cards
+    // only after its helper has been removed.
+    cancelling.current = true;
+    try {
+      document.dispatchEvent(
+        new MouseEvent('mouseup', { bubbles: true, button: 0, view: window }),
+      );
+    } finally {
+      cancelling.current = false;
+      dragging.current = false;
+      resizeStart.current = undefined;
+      clearHold();
+    }
+    if (moved && grid.current && element.value) {
+      options.onCancel(grid.current);
+      layout();
+    }
   }
   function keyDown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && (heldItem || dragging || resizeStart)) {
+    if (
+      event.key === 'Escape' &&
+      (heldItem.current || dragging.current || resizeStart.current)
+    ) {
       event.preventDefault();
       cancelDrag();
     }
   }
-  onMounted(() => {
+  useLayoutEffect(() => {
     if (!element.value || !container.value) return;
     // Capture before GridStack sees mousedown, so a quick press cannot move cards.
     element.value.addEventListener('mousedown', mouseDown, true);
-    grid = GridStack.init(
+    grid.current = GridStack.init(
       {
-        // onReady registers the Vue children with their saved positions in
+        // onReady registers the React children with their saved positions in
         // one batch. Auto-discovery would bind and then discard every card.
         auto: !options.onReady,
         engineClass: options.fixedGrid ? BoundedWidgetEngine : undefined,
@@ -220,33 +257,35 @@ export function useWidgetGrid(
       },
       element.value,
     );
-    if (!grid) return;
-    grid.on('dragstart', (_event, el) => {
+    if (!grid.current) return;
+    grid.current.on('dragstart', (_event, el) => {
       const node = (el as GridItemHTMLElement).gridstackNode;
-      if (node && grid?.engine instanceof BoundedWidgetEngine)
-        grid.engine.beginDrag(node);
-      dragging = true;
+      if (node && grid.current?.engine instanceof BoundedWidgetEngine)
+        grid.current.engine.beginDrag(node);
+      dragging.current = true;
       options.onDragStart?.(el as GridItemHTMLElement);
     });
-    grid.on('drag', (event) => {
+    grid.current.on('drag', (event) => {
       const merge = options.onDragMove?.(event as MouseEvent);
-      if (grid?.engine instanceof BoundedWidgetEngine)
-        grid.engine.setMergeHover(merge === true);
+      if (grid.current?.engine instanceof BoundedWidgetEngine)
+        grid.current.engine.setMergeHover(merge === true);
     });
-    grid.on('dragstop', (event) => {
-      if (grid?.engine instanceof BoundedWidgetEngine) grid.engine.endDrag();
+    grid.current.on('dragstop', (event) => {
+      if (grid.current?.engine instanceof BoundedWidgetEngine)
+        grid.current.engine.endDrag();
+      if (cancelling.current) return;
       options.onDragMove?.(event as MouseEvent);
-      dragging = false;
+      dragging.current = false;
       clearHold();
       if (!options.preserveGaps)
-        grid?.compact(options.mode === 'list' ? 'list' : 'compact');
+        grid.current?.compact(options.mode === 'list' ? 'list' : 'compact');
       layout();
-      options.onStop?.(grid!);
+      options.onStop?.(grid.current!);
     });
-    grid.on('resizestart', (event, element) => {
+    grid.current.on('resizestart', (event, element) => {
       const el = element as GridItemHTMLElement;
       const point = event as MouseEvent;
-      resizeStart = {
+      resizeStart.current = {
         el,
         x: point.clientX,
         y: point.clientY,
@@ -255,26 +294,27 @@ export function useWidgetGrid(
       };
       constrainResize(point);
     });
-    grid.on('resize', (_event, el) => {
-      options.onResizeProgress?.(grid!, el as GridItemHTMLElement);
+    grid.current.on('resize', (_event, el) => {
+      options.onResizeProgress?.(grid.current!, el as GridItemHTMLElement);
     });
-    grid.on('resizestop', (_event, el) => {
-      resizeStart = undefined;
-      options.onResize?.(grid!, el as GridItemHTMLElement);
-      options.onStop?.(grid!);
+    grid.current.on('resizestop', (_event, el) => {
+      if (cancelling.current) return;
+      resizeStart.current = undefined;
+      options.onResize?.(grid.current!, el as GridItemHTMLElement);
+      options.onStop?.(grid.current!);
     });
     layout();
-    options.onReady?.(grid);
+    options.onReady?.(grid.current);
     // Paint the restored positions once before enabling animated reordering.
     // Otherwise every card travels from the top-left on the first render.
-    animationFrame = requestAnimationFrame(() => {
-      animationFrame = requestAnimationFrame(() => {
-        animationFrame = undefined;
-        grid?.setAnimation(true);
+    animationFrame.current = requestAnimationFrame(() => {
+      animationFrame.current = requestAnimationFrame(() => {
+        animationFrame.current = undefined;
+        grid.current?.setAnimation(true);
       });
     });
-    observer = new ResizeObserver(layout);
-    observer.observe(container.value);
+    observer.current = new ResizeObserver(layout);
+    observer.current.observe(container.value);
     document.addEventListener('mousemove', constrainResize, true);
     document.addEventListener('touchmove', constrainResize, {
       capture: true,
@@ -284,20 +324,29 @@ export function useWidgetGrid(
     document.addEventListener('mouseup', clearHold);
     document.addEventListener('keydown', keyDown);
     window.addEventListener('blur', cancelDrag);
-  });
-  onUnmounted(() => {
-    cancelDrag();
-    if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
-    observer?.disconnect();
-    element.value?.removeEventListener('mousedown', mouseDown, true);
-    document.removeEventListener('mousemove', constrainResize, true);
-    document.removeEventListener('touchmove', constrainResize, true);
-    document.removeEventListener('mousemove', mouseMove, true);
-    document.removeEventListener('mouseup', clearHold);
-    document.removeEventListener('keydown', keyDown);
-    window.removeEventListener('blur', cancelDrag);
-    grid?.destroy(false);
-  });
-
-  return { getGrid: () => grid, layout };
+    window.addEventListener('pagehide', cancelDrag);
+    window.addEventListener('pointercancel', cancelDrag, true);
+    window.addEventListener('touchcancel', cancelDrag, true);
+  }, []);
+  useLayoutEffect(
+    () => () => {
+      cancelDrag();
+      if (animationFrame.current !== undefined)
+        cancelAnimationFrame(animationFrame.current);
+      observer.current?.disconnect();
+      element.value?.removeEventListener('mousedown', mouseDown, true);
+      document.removeEventListener('mousemove', constrainResize, true);
+      document.removeEventListener('touchmove', constrainResize, true);
+      document.removeEventListener('mousemove', mouseMove, true);
+      document.removeEventListener('mouseup', clearHold);
+      document.removeEventListener('keydown', keyDown);
+      window.removeEventListener('blur', cancelDrag);
+      window.removeEventListener('pagehide', cancelDrag);
+      window.removeEventListener('pointercancel', cancelDrag, true);
+      window.removeEventListener('touchcancel', cancelDrag, true);
+      grid.current?.destroy(false);
+    },
+    [],
+  );
+  return { getGrid: () => grid.current, layout };
 }

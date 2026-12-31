@@ -1,0 +1,71 @@
+.library-context-menu {
+  outline: none;
+}
+.library-context-menu button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.library-context-menu button > :first-child {
+  display: inline-flex;
+  flex: 0 0 18px;
+}
+.title-field {
+  display: grid;
+  gap: var(--editor-label-gap);
+}
+.title-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.title-input-row input {
+  min-width: 0;
+  flex: 1;
+}
+.fetch-title {
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--theme-text);
+  background: var(--theme-control);
+  font-size: 13px;
+  cursor: pointer;
+}
+.fetch-title:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fetch-title:hover:not(:disabled) {
+  opacity: 0.7;
+}
+.title-status {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: #777;
+}
+.input-with-icon {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.input-with-icon input {
+  padding-left: 38px !important;
+}
+.input-leading-icon {
+  position: absolute;
+  left: 13px;
+  top: 9px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  line-height: 18px;
+  color: var(--theme-muted);
+  pointer-events: none;
+}

@@ -1,11 +1,14 @@
-import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue';
+import { useState, useLayoutEffect, useRef } from 'react';
+import { useSignal, type Signal } from '@preact/signals-react';
+import { useChange } from '@/shared/react';
+
 import type { GridStack, GridStackNode } from 'gridstack';
 import { BoundedWidgetEngine } from './BoundedWidgetEngine';
 
 /** Shared desktop marquee selection and rigid group dragging over the existing grid. */
 export function useGridSelection(
-  container: Ref<HTMLElement | null>,
-  element: Ref<HTMLElement | null>,
+  container: Signal<HTMLElement | undefined>,
+  element: Signal<HTMLElement | undefined>,
   options: {
     getGrid: () => GridStack | null | undefined;
     disabled: () => boolean;
@@ -13,18 +16,18 @@ export function useGridSelection(
     error: (message: string) => void;
   },
 ) {
-  const selected = ref(new Set<string>());
-  const locked = ref(false);
-  const marquee = ref<{
+  const selected = useSignal(new Set<string>());
+  const locked = useSignal(false);
+  const marquee = useSignal<{
     left: number;
     top: number;
     width: number;
     height: number;
   }>();
-  const active = ref(false);
-  const blocked = ref(false);
-  let suppressUntil = 0;
-  const pushed = new Set<HTMLElement>();
+  const active = useSignal(false);
+  const blocked = useSignal(false);
+  const suppressUntil = useRef(0);
+  const [pushed] = useState(() => new Set<HTMLElement>());
   function clearPushed() {
     for (const el of pushed) {
       el.style.removeProperty('transform');
@@ -32,7 +35,7 @@ export function useGridSelection(
     }
     pushed.clear();
   }
-  let gesture:
+  const gesture = useRef<
     | {
         kind: 'box' | 'move';
         x: number;
@@ -43,12 +46,13 @@ export function useGridSelection(
         dx: number;
         dy: number;
       }
-    | undefined;
+    | undefined
+  >(undefined);
   function paint() {
     for (const node of options.getGrid()?.engine.nodes || [])
       node.el?.classList.toggle('grid-selected', selected.value.has(node.id!));
   }
-  watch(selected, paint, { flush: 'post' });
+  useChange(selected.value, paint);
   function down(event: MouseEvent) {
     if (event.button !== 0 || options.disabled()) return;
     const rect = element.value?.getBoundingClientRect();
@@ -79,7 +83,7 @@ export function useGridSelection(
       else next.add(id);
       selected.value = next;
       locked.value = next.size > 0;
-      suppressUntil = performance.now() + 500;
+      suppressUntil.current = performance.now() + 500;
       return;
     }
     if (id && locked.value && !selected.value.has(id)) {
@@ -94,7 +98,7 @@ export function useGridSelection(
     if (!id && target.closest('button,a')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    gesture = {
+    gesture.current = {
       kind: id ? 'move' : 'box',
       x: event.clientX,
       y: event.clientY,
@@ -109,30 +113,33 @@ export function useGridSelection(
     if (!id && !extend) clear();
   }
   function move(event: MouseEvent) {
-    if (!gesture) return;
+    if (!gesture.current) return;
     if (
-      !gesture.moved &&
-      Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 4
+      !gesture.current.moved &&
+      Math.hypot(
+        event.clientX - gesture.current.x,
+        event.clientY - gesture.current.y,
+      ) < 4
     )
       return;
-    gesture.moved = true;
+    gesture.current.moved = true;
     active.value = true;
     event.preventDefault();
     event.stopImmediatePropagation();
     const grid = options.getGrid();
     if (!grid || !element.value) return;
-    if (gesture.kind === 'box') {
+    if (gesture.current.kind === 'box') {
       const bounds = container.value!.getBoundingClientRect();
       const x = Math.max(bounds.left, Math.min(event.clientX, bounds.right));
       const y = Math.max(bounds.top, Math.min(event.clientY, bounds.bottom));
       const rect = {
-        left: Math.min(x, gesture.x),
-        top: Math.min(y, gesture.y),
-        width: Math.abs(x - gesture.x),
-        height: Math.abs(y - gesture.y),
+        left: Math.min(x, gesture.current.x),
+        top: Math.min(y, gesture.current.y),
+        width: Math.abs(x - gesture.current.x),
+        height: Math.abs(y - gesture.current.y),
       };
       marquee.value = rect;
-      const next = new Set(gesture.base);
+      const next = new Set(gesture.current.base);
       for (const node of grid.engine.nodes) {
         const r = node.el
           ?.querySelector('.widget-card')
@@ -149,7 +156,7 @@ export function useGridSelection(
       selected.value = next;
       locked.value = next.size > 0;
     } else {
-      const nodes = gesture.nodes;
+      const nodes = gesture.current.nodes;
       const scale =
         element.value.getBoundingClientRect().width /
           element.value.offsetWidth || 1;
@@ -162,24 +169,24 @@ export function useGridSelection(
       const px = Math.max(
         -minX * cw,
         Math.min(
-          (event.clientX - gesture.x) / scale,
+          (event.clientX - gesture.current.x) / scale,
           (grid.getColumn() - maxX) * cw,
         ),
       );
       const py = Math.max(
         -minY * ch,
         Math.min(
-          (event.clientY - gesture.y) / scale,
+          (event.clientY - gesture.current.y) / scale,
           (grid.opts.maxRow! - maxY) * ch,
         ),
       );
-      gesture.dx = Math.round(px / cw);
-      gesture.dy = Math.round(py / ch);
+      gesture.current.dx = Math.round(px / cw);
+      gesture.current.dy = Math.round(py / ch);
       const nextPushed = new Set<HTMLElement>();
       blocked.value = !(grid.engine as BoundedWidgetEngine).moveSelection(
         selected.value,
-        gesture.dx,
-        gesture.dy,
+        gesture.current.dx,
+        gesture.current.dy,
         false,
         (plan) => {
           for (const [node, target] of plan) {
@@ -213,7 +220,7 @@ export function useGridSelection(
   }
   function clearPreview() {
     clearPushed();
-    for (const n of gesture?.nodes || []) {
+    for (const n of gesture.current?.nodes || []) {
       n.el?.classList.remove(
         'grid-selection-dragging',
         'grid-selection-blocked',
@@ -226,12 +233,12 @@ export function useGridSelection(
     blocked.value = false;
   }
   function finish(event?: MouseEvent, cancel = false) {
-    if (!gesture) return;
-    const current = gesture;
+    if (!gesture.current) return;
+    const current = gesture.current;
     if (current.moved) {
       event?.preventDefault();
       event?.stopImmediatePropagation();
-      suppressUntil = performance.now() + 500;
+      suppressUntil.current = performance.now() + 500;
     }
     // Commit grid coordinates and remove preview transforms in one layout pass,
     // so drop never animates from the cards' old grid coordinates.
@@ -259,7 +266,7 @@ export function useGridSelection(
     }
     if (current.kind === 'move' && current.moved) clear();
     clearPreview();
-    gesture = undefined;
+    gesture.current = undefined;
     if (settling.size) {
       void element.value?.offsetHeight;
       for (const [el, transition] of settling) {
@@ -279,7 +286,8 @@ export function useGridSelection(
   }
   function key(event: KeyboardEvent) {
     if (event.key === 'Escape') {
-      if (gesture || selected.value.size) event.preventDefault();
+      if (!gesture.current && !selected.value.size && !locked.value) return;
+      event.preventDefault();
       cancel();
       clear();
     } else if (
@@ -291,7 +299,7 @@ export function useGridSelection(
     }
   }
   function click(event: MouseEvent) {
-    if (locked.value || performance.now() < suppressUntil) {
+    if (locked.value || performance.now() < suppressUntil.current) {
       event.preventDefault();
       event.stopImmediatePropagation();
     }
@@ -302,7 +310,7 @@ export function useGridSelection(
     paint();
   }
   function refresh() {
-    if (gesture) cancel();
+    if (gesture.current) cancel();
     const ids = new Set(options.getGrid()?.engine.nodes.map((n) => n.id!));
     selected.value = new Set([...selected.value].filter((id) => ids.has(id)));
     if (!selected.value.size) locked.value = false;
@@ -316,7 +324,7 @@ export function useGridSelection(
   function blockPointer(event: PointerEvent) {
     if (locked.value) event.stopImmediatePropagation();
   }
-  onMounted(() => {
+  useLayoutEffect(() => {
     container.value?.addEventListener('pointerdown', blockPointer, true);
     container.value?.addEventListener('contextmenu', blockAction, true);
     container.value?.addEventListener('dragstart', blockAction, true);
@@ -328,20 +336,21 @@ export function useGridSelection(
     document.addEventListener('keydown', key, true);
     window.addEventListener('blur', loseFocus);
     document.addEventListener('visibilitychange', visibilityChanged);
-  });
-  onUnmounted(() => {
-    cancel();
-    container.value?.removeEventListener('pointerdown', blockPointer, true);
-    container.value?.removeEventListener('contextmenu', blockAction, true);
-    container.value?.removeEventListener('dragstart', blockAction, true);
-    container.value?.removeEventListener('dblclick', blockAction, true);
-    container.value?.removeEventListener('mousedown', down, true);
-    container.value?.removeEventListener('click', click, true);
-    document.removeEventListener('mousemove', move, true);
-    document.removeEventListener('mouseup', up, true);
-    document.removeEventListener('keydown', key, true);
-    window.removeEventListener('blur', loseFocus);
-    document.removeEventListener('visibilitychange', visibilityChanged);
-  });
+
+    return () => {
+      cancel();
+      container.value?.removeEventListener('pointerdown', blockPointer, true);
+      container.value?.removeEventListener('contextmenu', blockAction, true);
+      container.value?.removeEventListener('dragstart', blockAction, true);
+      container.value?.removeEventListener('dblclick', blockAction, true);
+      container.value?.removeEventListener('mousedown', down, true);
+      container.value?.removeEventListener('click', click, true);
+      document.removeEventListener('mousemove', move, true);
+      document.removeEventListener('mouseup', up, true);
+      document.removeEventListener('keydown', key, true);
+      window.removeEventListener('blur', loseFocus);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+    };
+  }, []);
   return { selected, marquee, active, locked, refresh, clear };
 }

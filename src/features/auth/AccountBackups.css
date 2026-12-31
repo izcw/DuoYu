@@ -1,0 +1,51 @@
+.account-backups {
+  padding: 22px;
+  border: 1px solid var(--theme-border);
+  border-radius: 16px;
+}
+.account-backups header,
+.account-backups li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.account-backups ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.account-backups li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--theme-border);
+}
+.account-backups small {
+  display: block;
+  margin-top: 5px;
+  color: var(--theme-muted);
+}
+.account-backups p {
+  color: var(--theme-muted);
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.restore-confirm {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--theme-control);
+}
+.account-backups [role='alert'] {
+  color: var(--theme-danger);
+}
+@media (max-width: 640px) {
+  .account-backups {
+    padding: 14px;
+  }
+  .account-backups header,
+  .account-backups li {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}

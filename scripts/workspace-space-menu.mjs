@@ -2,21 +2,17 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1920, height: 1800 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -71,6 +67,16 @@ try {
     .filter({ hasText: '已改名' })
     .click({ button: 'right' });
   await page.getByRole('menuitem', { name: '删除空间', exact: true }).click();
+  const prompt = page.getByRole('dialog', { name: '删除空间' });
+  await expect(prompt.getByRole('button', { name: '取消' })).toBeFocused();
+  await expect(prompt.locator('button[data-glass-host]')).toHaveCount(2);
+  await prompt.screenshot({
+    path:
+      'work/visual-parity/dialogs-' +
+      (process.env.TEST_RENDERER || 'default') +
+      '/space.png',
+    animations: 'disabled',
+  });
   await page.getByRole('button', { name: '确认删除空间', exact: true }).click();
   await expect(
     page.locator('.workspace-space').filter({ hasText: '已改名' }),

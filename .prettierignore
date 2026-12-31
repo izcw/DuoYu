@@ -3,3 +3,5 @@ node_modules
 .wxt
 pnpm-lock.yaml
 work
+
+src/components/liquid-glass/

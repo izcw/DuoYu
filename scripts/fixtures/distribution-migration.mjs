@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './test-renderer.mjs';
 import { openGridMenu } from '../ui-helpers.mjs';
 
 export async function verifyLegacyImport({
@@ -12,15 +13,10 @@ export async function verifyLegacyImport({
   evidence,
 }) {
   const ext = path.resolve(legacy);
-  const context = await chromium.launchPersistentContext(
-    path.join(evidence, 'legacy-profile'),
-    {
-      channel: 'msedge',
-      headless: true,
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`],
-    },
-  );
+  const context = await launchExtension(path.join(evidence, 'legacy-profile'), {
+    headless: true,
+    extension: ext,
+  });
   const filename = path.join(evidence, 'legacy-guest.json');
   const title = '旧版游客导出验证';
   const url = 'https://example.invalid/legacy-guest';
@@ -42,6 +38,10 @@ export async function verifyLegacyImport({
     await expect(
       old.locator(`.cell-link[aria-label="打开收藏 ${title}"]`),
     ).toBeVisible();
+    await old.screenshot({
+      path: path.join(evidence, 'legacy-desktop.png'),
+      animations: 'disabled',
+    });
     await old
       .getByRole('button', { name: '登录多鱼账号', exact: true })
       .click();
@@ -49,6 +49,10 @@ export async function verifyLegacyImport({
     const download = old.waitForEvent('download');
     await old.getByRole('button', { name: '导出备份', exact: true }).click();
     await (await download).saveAs(filename);
+    await old.screenshot({
+      path: path.join(evidence, 'legacy-export.png'),
+      animations: 'disabled',
+    });
     const backup = JSON.parse(await readFile(filename));
     assert.equal(
       backup.tables.libraryItems.filter(
@@ -61,7 +65,7 @@ export async function verifyLegacyImport({
   }
 
   await page.getByRole('button', { name: '我的账号', exact: true }).click();
-  await page.getByRole('button', { name: '备份与恢复', exact: true }).click();
+  await page.getByRole('radio', { name: '备份与恢复', exact: true }).click();
   const importFile = async () => {
     await page.getByRole('button', { name: '导入备份', exact: true }).click();
     const dialog = page.getByRole('dialog', {
@@ -76,6 +80,10 @@ export async function verifyLegacyImport({
   };
   const first = await importFile();
   await expect(first.getByRole('status')).toContainText('导入已保存');
+  await first.screenshot({
+    path: path.join(evidence, 'legacy-account.png'),
+    animations: 'disabled',
+  });
   await first.getByRole('button', { name: '完成', exact: true }).click();
   const persisted = async () =>
     (
@@ -88,6 +96,10 @@ export async function verifyLegacyImport({
   const second = await importFile();
   await expect(second.getByRole('alert')).toContainText('这个文件已经导入过了');
   assert.equal(await persisted(), 1);
+  await second.screenshot({
+    path: path.join(evidence, 'legacy-duplicate.png'),
+    animations: 'disabled',
+  });
   await second.getByRole('button', { name: '取消', exact: true }).click();
   await page.keyboard.press('Escape');
   await writeFile(

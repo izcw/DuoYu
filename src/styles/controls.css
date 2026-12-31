@@ -1,0 +1,23 @@
+/* Load only the kit's utilities. Keep browser, GridStack and editor defaults. */
+@layer theme, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source '../components/liquid-glass';
+@source '../shared/components/base/Actions.tsx';
+@source '../shared/components/base/DialogLayout.tsx';
+@custom-variant dark (&:where([data-fallback-theme='dark'], [data-fallback-theme='dark'] *));
+
+@layer theme {
+  [data-glass-host],
+  [data-glass-host] * {
+    box-sizing: border-box;
+    border: 0 solid transparent;
+  }
+  button[data-glass-host],
+  [data-glass-host] button {
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    padding: 0;
+  }
+}

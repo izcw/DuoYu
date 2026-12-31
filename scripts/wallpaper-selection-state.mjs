@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import 'fake-indexeddb/auto';
 import Dexie, { liveQuery } from 'dexie';
-import { createRenderer, ref, onUnmounted, onActivated } from 'vue';
+import { useLayoutEffect } from 'react';
+import { signal, useSignal } from '@preact/signals-react';
+import { mountHook } from './fixtures/react-mount.mjs';
 import ts from 'typescript';
 
 const code = ts
@@ -18,60 +20,42 @@ const code = ts
   .outputText.replace(/^import[\s\S]*?;\r?\n/gm, '')
   .replace(/\bexport /g, '');
 const database = new Dexie('wallpaper-selection-test-' + Date.now());
-database.version(1).stores({ wallpapers: 'id', preferences: 'id', syncShadow: 'id' });
+database
+  .version(1)
+  .stores({ wallpapers: 'id', preferences: 'id', syncShadow: 'id' });
 const events = new EventTarget();
-const activeDesktop = ref('default');
-const profileCode = ts.transpileModule(await readFile('src/features/wallpaper/desktop-profile.ts','utf8'),{
-  compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}
-}).outputText.replace(/^import[^;]+;\s*/gm,'').replace(/\bexport /g,'');
-const readDesktop = new Function('database','prefix','accountStorage','pageAccountKey',profileCode+'; return readDesktop;')(database,'wallpaperDesktop:',{getItem:()=>null},'test-account');
-const useSelection = new Function(
-  'ref',
-  'onUnmounted',
-  'onActivated',
-  'liveQuery',
+const activeDesktop = signal('default');
+const profileCode = ts
+  .transpileModule(
+    await readFile('src/features/wallpaper/desktop-profile.ts', 'utf8'),
+    {
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2022,
+        module: ts.ModuleKind.ES2022,
+      },
+    },
+  )
+  .outputText.replace(/^import[^;]+;\s*/gm, '')
+  .replace(/\bexport /g, '');
+const readDesktop = new Function(
   'database',
-  'accountStorage',
-  'window',
   'prefix',
+  'accountStorage',
+  'pageAccountKey',
+  profileCode + '; return readDesktop;',
+)(database, 'wallpaperDesktop:', { getItem: () => null }, 'test-account');
+const useSelection = new Function(
+  'useSignal',
+  'useLayoutEffect',
+  'liveQuery',
+  'window',
   'activeDesktop',
   'readDesktop',
-  code + '; return useWallpaperSelection;',
-)(
-  ref,
-  onUnmounted,
-  onActivated,
-  liveQuery,
-  database,
-  { getItem: () => 'custom' },
-  events,
-  'wallpaperDesktop:',
-  activeDesktop,
-  readDesktop,
-);
-// Real Vue mount/unmount lifecycle and real Dexie transactions/notifications.
-const renderer = createRenderer({
-  createElement: () => ({}),
-  createText: () => ({}),
-  createComment: () => ({}),
-  insert() {},
-  remove() {},
-  setText() {},
-  setElementText() {},
-  patchProp() {},
-  parentNode: () => null,
-  nextSibling: () => null,
-});
+  code + ';return useWallpaperSelection',
+)(useSignal, useLayoutEffect, liveQuery, events, activeDesktop, readDesktop);
 function mount() {
-  let selected;
-  const app = renderer.createApp({
-    setup() {
-      selected = useSelection();
-      return () => null;
-    },
-  });
-  app.mount({});
-  return { selected, unmount: () => app.unmount() };
+  const app = mountHook(useSelection);
+  return { selected: app.current, unmount: app.unmount };
 }
 async function expectSelection(instance, expected) {
   const deadline = Date.now() + 2000;
@@ -119,7 +103,7 @@ try {
   await expectSelection(legacy, 'cloud:second');
   legacy.unmount();
   console.log(
-    'PASS: real Vue remount + Dexie selection restoration, stale cache/mode, live updates, legacy fallback',
+    'PASS: real React DOM remount + Dexie selection restoration, stale cache/mode, live updates, legacy fallback',
   );
 } finally {
   await database.delete();

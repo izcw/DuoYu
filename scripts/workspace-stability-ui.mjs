@@ -1,25 +1,20 @@
 import assert from 'node:assert/strict';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 
 await mkdir('work', { recursive: true });
 const evidence = await mkdtemp(path.resolve('work/workspace-stability-'));
-const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
-  path.join(evidence, 'profile'),
-  {
-    channel: 'msedge',
-    headless: true,
-    viewport: { width: 1440, height: 1000 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-    ],
-  },
+const extension = path.resolve(
+  process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
 );
+const context = await launchExtension(path.join(evidence, 'profile'), {
+  headless: true,
+  viewport: { width: 1440, height: 1000 },
+  extension,
+});
 context.setDefaultTimeout(10000);
 const samples = [],
   durations = [],
@@ -28,16 +23,36 @@ let completed = false;
 try {
   if (process.argv.includes('--guest')) {
     const space = { id: 'default', name: '个人空间', order: 0 };
-    const group = { id: 'sample', name: '参考资料', spaceId: space.id, order: 0 };
-    await context.route('**/api/v1/guest-template', r => r.fulfill({ json: {
-      configured: true, revision: '1', entities: [
-        { table: 'workspaceSpaces', id: space.id, payload: space },
-        { table: 'tabCollections', id: group.id, payload: group },
-        ...Array.from({ length: 12 }, (_, i) => ({ table: 'savedTabs', id: 't'+i,
-          payload: { id: 't'+i, title: '参考 '+i, url: 'https://example.invalid/'+i,
-            collectionId: group.id, position: i, savedAt: 1 } })),
-      ],
-    } }));
+    const group = {
+      id: 'sample',
+      name: '参考资料',
+      spaceId: space.id,
+      order: 0,
+    };
+    await context.route('**/api/v1/guest-template', (r) =>
+      r.fulfill({
+        json: {
+          configured: true,
+          revision: '1',
+          entities: [
+            { table: 'workspaceSpaces', id: space.id, payload: space },
+            { table: 'tabCollections', id: group.id, payload: group },
+            ...Array.from({ length: 12 }, (_, i) => ({
+              table: 'savedTabs',
+              id: 't' + i,
+              payload: {
+                id: 't' + i,
+                title: '参考 ' + i,
+                url: 'https://example.invalid/' + i,
+                collectionId: group.id,
+                position: i,
+                savedAt: 1,
+              },
+            })),
+          ],
+        },
+      }),
+    );
   } else {
     await prepareEditableDesktop(context);
   }
@@ -51,10 +66,26 @@ try {
     .getByRole('button', { name: '标签工作区', exact: true });
   const workspace = page.locator('.workspace-overlay');
   const cdp = await context.newCDPSession(page);
+  const switcher = page.getByRole('button', { name: '切换桌面', exact: true });
+  await expect(switcher).toBeVisible();
+  // Remounting a portal registers a full React event dispatcher on a new
+  // container. Its old detached node can survive the unmount and next GC.
+  const initialButton = await switcher.elementHandle();
+  async function sameButton() {
+    assert.ok(
+      await initialButton.evaluate(
+        (el) =>
+          el.isConnected &&
+          el === document.querySelector('.desktop-switch-entry'),
+      ),
+      'The desktop toolbar should move without remounting',
+    );
+  }
   async function cycle() {
     const start = performance.now();
     await entry.click();
     await expect(workspace).toHaveCSS('opacity', '1');
+    await sameButton();
     await page
       .getByRole('searchbox', { name: '搜索工作区' })
       .fill('稳定性检查');
@@ -62,6 +93,7 @@ try {
     await page.keyboard.press('Escape');
     await expect(workspace).toHaveCount(0);
     await expect(page.locator('.newtab')).toHaveCSS('opacity', '1');
+    await sameButton();
     durations.push(performance.now() - start);
   }
   async function sample(cycles) {

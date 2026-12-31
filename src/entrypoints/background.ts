@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { decodeBase64, encodeBase64 } from '../shared/base64';
 import { readMetadataHTML } from '../shared/response-body';
 import { websiteTitle } from '../features/library/website-title';
 import { websiteIcon } from '../features/library/website-icon';
@@ -136,6 +137,8 @@ export default defineBackground(() => {
   ]);
   let queue: Promise<unknown> = Promise.resolve();
   let loggingIn = false;
+  let statusInFlight:
+    Promise<{ view: AuthView } | { error: string }> | undefined;
   async function read(): Promise<Session | undefined> {
     await ready;
     // Local storage is the durable, authoritative checkpoint. A worker may
@@ -349,6 +352,31 @@ export default defineBackground(() => {
       respond({ error: '登录窗口已打开，请先完成或关闭该窗口' });
       return;
     }
+    // A newly opened tab and its sync client both request a status check.
+    // Share only the same in-flight read. Never cache a completed session or
+    // join requests across login, logout or a separate authenticated operation.
+    if (action === 'status') {
+      if (!statusInFlight) {
+        const check = queue
+          .then(() => status())
+          .then(
+            (view) => ({ view }),
+            (error) => ({
+              error:
+                error instanceof AuthError
+                  ? error.message
+                  : '账号服务连接失败，请检查网络或稍后重试',
+            }),
+          );
+        queue = statusInFlight = check;
+        void check.then(() => {
+          if (statusInFlight === check) statusInFlight = undefined;
+        });
+      }
+      void statusInFlight.then((result) => respond(result));
+      return true;
+    }
+    statusInFlight = undefined;
     if (action === 'login') loggingIn = true;
     queue = queue.then(async () => {
       try {
@@ -371,7 +399,7 @@ export default defineBackground(() => {
           }
           const path = String(message.path || '');
           if (
-            !/^\/api\/v1\/(sync\/(snapshot|changes\?after=\d+(?:&epoch=[0-9a-f-]{36})?|operations|backups(?:\/[0-9a-f-]{36}\/restore)?|conflicts(?:\/[0-9a-f-]{36}\/resolve)?)|assets\/[0-9a-f]{64}|catalog\/(templates|widgets|wallpapers)|templates\/[0-9a-f-]{36}\/apply)$/.test(
+            !/^\/api\/v1\/(sync\/(snapshot(?:\?head=1)?|changes\?after=\d+(?:&epoch=[0-9a-f-]{36})?|operations|backups(?:\/[0-9a-f-]{36}\/restore)?|conflicts(?:\/[0-9a-f-]{36}\/resolve)?)|assets\/[0-9a-f]{64}|catalog\/(templates|widgets|wallpapers)|templates\/[0-9a-f-]{36}\/apply)$/.test(
               path,
             )
           ) {
@@ -403,7 +431,7 @@ export default defineBackground(() => {
             body:
               message.method === 'POST'
                 ? binary
-                  ? Uint8Array.from(atob(message.body), (c) => c.charCodeAt(0))
+                  ? decodeBase64(message.body)
                   : JSON.stringify(message.body)
                 : undefined,
             credentials: 'omit',
@@ -412,13 +440,10 @@ export default defineBackground(() => {
           });
           if (binary && response.ok && message.method !== 'POST') {
             const bytes = new Uint8Array(await response.arrayBuffer());
-            let text = '';
-            for (let i = 0; i < bytes.length; i += 8192)
-              text += String.fromCharCode(...bytes.subarray(i, i + 8192));
             respond({
               status: response.status,
               data: {
-                base64: btoa(text),
+                base64: encodeBase64(bytes),
                 mediaType: response.headers.get('content-type'),
               },
             });
@@ -433,9 +458,7 @@ export default defineBackground(() => {
         respond({
           view: await (action === 'login'
             ? login(sender.tab?.windowId)
-            : action === 'logout'
-              ? logout()
-              : status()),
+            : logout()),
         });
       } catch (e) {
         respond({

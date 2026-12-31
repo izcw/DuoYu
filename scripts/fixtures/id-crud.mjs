@@ -98,7 +98,9 @@ export async function reviewIdentityCrud({
     .getByRole('option', { name: '隔离编辑员（isolated_editor）', exact: true })
     .click();
   await page.getByRole('button', { name: '保存角色', exact: true }).click();
-  await page.waitForURL((url) => url.hash.split('?')[0] === '#/manage/apps/members');
+  await page.waitForURL(
+    (url) => url.hash.split('?')[0] === '#/manage/apps/members',
+  );
   await expect.poll(memberRole).toBe(editor.id);
   assert.equal(
     (await db.query('SELECT admin FROM users WHERE id=$1', [userId])).rows[0]

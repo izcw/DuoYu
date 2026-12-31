@@ -1,10 +1,4 @@
-import {
-  same,
-  editedFields,
-  type Entity,
-  type Change,
-  type Row,
-} from './model';
+import { editedFields, type Entity, type Change, type Row } from './model';
 import type { LibraryItem } from '../../shared/storage/database';
 import { layoutLibraryItems } from '../library/grid-layout';
 import { HOME_GRID_ROWS, LIBRARY_GRID_ROWS } from '../library/grid-config';
@@ -118,8 +112,16 @@ export function previewPages(versions: Entity[][]) {
     ['page:__dock', 'Dock'],
     ['memo:wall', '便签墙'],
   ]);
-  for (const entities of versions)
+  for (const entities of versions) {
+    const names = new Map<string, string>();
+    for (const e of entities)
+      if (
+        !e.deleted &&
+        (e.table === 'workspaceSpaces' || e.table === 'tabCollections')
+      )
+        names.set(e.table + ':' + e.id, e.payload.name);
     for (const e of entities) {
+      if (e.deleted) continue;
       if (e.table === 'memoPages')
         pages.set('memo:' + e.id, '便签 · ' + e.payload.name);
       if (e.table === 'libraryPages')
@@ -147,19 +149,14 @@ export function previewPages(versions: Entity[][]) {
         pages.set(
           'tabs:' + e.payload.collectionId,
           '集合 · ' +
-            (entities.find(
-              (g) =>
-                g.table === 'tabCollections' && g.id === e.payload.collectionId,
-            )?.payload.name || '待恢复标签'),
+            (names.get('tabCollections:' + e.payload.collectionId) ||
+              '待恢复标签'),
         );
       if (e.table === 'tabCollections')
         pages.set(
           'space:' + (e.payload.spaceId || ''),
           '工作区 · ' +
-            (entities.find(
-              (s) =>
-                s.table === 'workspaceSpaces' && s.id === e.payload.spaceId,
-            )?.payload.name || '空间'),
+            (names.get('workspaceSpaces:' + e.payload.spaceId) || '空间'),
         );
       if (e.table === 'shortcuts')
         pages.set(
@@ -167,6 +164,7 @@ export function previewPages(versions: Entity[][]) {
           '快捷方式 · ' + (e.payload.name || e.id),
         );
     }
+  }
   return [...pages].map(([id, name]) => ({ id, name }));
 }
 export function previewItems(entities: Entity[], view: string) {
@@ -308,18 +306,36 @@ export function previewDefaultPage(changes: Change[]) {
 }
 /** Include both sides of a move, without showing unrelated desktop pages. */
 export function previewConflictViews(changes: Change[], versions: Entity[][]) {
+  return viewsForChanges(changes, indexVersions(versions));
+}
+
+function indexVersions(versions: Entity[][]) {
+  const index = new Map<string, Row[]>();
+  for (const version of versions) {
+    for (const e of version) {
+      if (e.deleted) continue;
+      const key = e.table + ':' + e.id;
+      const entries = index.get(key);
+      if (entries) entries.push(e.payload);
+      else index.set(key, [e.payload]);
+    }
+  }
+  return index;
+}
+function viewsForChanges(changes: Change[], versions: Map<string, Row[]>) {
   const views = new Set<string>();
+  const ownersByCollection = new Map<string, Row[]>();
   for (const change of changes) {
+    if (change.table === 'tabCollections') {
+      const owners = ownersByCollection.get(change.id) ?? [];
+      if (change.base) owners.push(change.base);
+      if (change.value) owners.push(change.value);
+      ownersByCollection.set(change.id, owners);
+    }
     const payloads = [
       change.value,
       change.base,
-      ...versions.flatMap((version) =>
-        version
-          .filter(
-            (e) => !e.deleted && e.table === change.table && e.id === change.id,
-          )
-          .map((e) => e.payload),
-      ),
+      ...(versions.get(change.table + ':' + change.id) ?? []),
     ];
     for (const payload of payloads) {
       if (payload)
@@ -333,17 +349,9 @@ export function previewConflictViews(changes: Change[], versions: Entity[][]) {
     if (!view.startsWith('tabs:')) continue;
     const id = view.slice(5);
     const owners = [
-      ...versions.flatMap((version) =>
-        version
-          .filter(
-            (e) => !e.deleted && e.table === 'tabCollections' && e.id === id,
-          )
-          .map((e) => e.payload),
-      ),
-      ...changes
-        .filter((c) => c.table === 'tabCollections' && c.id === id)
-        .flatMap((c) => [c.base, c.value]),
-    ].filter((p): p is Row => !!p);
+      ...(versions.get('tabCollections:' + id) ?? []),
+      ...(ownersByCollection.get(id) ?? []),
+    ];
     if (!owners.length) continue;
     views.delete(view);
     for (const owner of owners) views.add('space:' + (owner.spaceId || ''));
@@ -380,68 +388,78 @@ export function groupPreviewMenus<T extends { id: string; createdAt: number }>(
   getChanges: (record: T) => Change[],
   shadow: Entity[],
 ) {
+  if (!records.length) return [];
+  const chronological = (a: T, b: T) =>
+    a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+  const decoded = new Map(
+    records.map((record) => [record, getChanges(record)]),
+  );
+  const changesFor = (record: T) => decoded.get(record)!;
   const allChanges = mergePreviewChanges(
-    [...records]
-      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
-      .map(getChanges),
+    [...records].sort(chronological).map(changesFor),
   );
   const versions = [previewVersion(shadow, allChanges, true), shadow];
+  const index = indexVersions(versions);
+  const bases = new Map(
+    allChanges
+      .filter((c) => c.table === 'libraryItems')
+      .map((c) => [c.id, c.base]),
+  );
   const menuOf = (view: string): string => {
     if (!view.startsWith('folder:')) return view;
     let id = view.slice(7);
     const seen = new Set<string>();
     while (id && !seen.has(id)) {
       seen.add(id);
-      const folder = versions
-        .flat()
-        .find((e) => e.table === 'libraryItems' && e.id === id);
-      const payload =
-        folder?.payload ??
-        allChanges.find((c) => c.table === 'libraryItems' && c.id === id)?.base;
+      const payload = index.get('libraryItems:' + id)?.[0] ?? bases.get(id);
       if (!payload) break;
       if (!payload.parent) return 'page:' + (payload.pageId || 'home');
       id = payload.parent;
     }
     return 'page:home';
   };
-  const groups: {
-    id: string;
-    menus: string[];
-    records: T[];
-    changes: Change[];
-    name: string;
-  }[] = [];
+  // A record may bridge two previously separate menus. Join only touched
+  // components, then sort and materialize each final preview once.
+  type Component = { menus: Set<string>; records: T[] };
+  const active = new Set<Component>();
+  const owners = new Map<string, Component>();
   for (const record of records) {
     const menus = new Set(
-      previewConflictViews(getChanges(record), versions).map(menuOf),
+      viewsForChanges(changesFor(record), index).map(menuOf),
     );
-    const matching = groups.filter((group) =>
-      group.menus.some((menu) => menus.has(menu)),
-    );
-    const members = [record, ...matching.flatMap((group) => group.records)];
-    for (const group of matching) {
-      group.menus.forEach((menu) => menus.add(menu));
-      groups.splice(groups.indexOf(group), 1);
+    const matching = new Set<Component>();
+    for (const menu of menus) {
+      const owner = owners.get(menu);
+      if (owner) matching.add(owner);
     }
-    const keys = [...menus].sort();
-    members.sort(
-      (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-    );
-    const changes = mergePreviewChanges(members.map(getChanges));
-    const labels = previewPages([
-      previewVersion(shadow, changes, true),
-      shadow,
-    ]);
-    groups.push({
+    let target: Component = { menus: new Set(), records: [] };
+    for (const group of matching)
+      if (group.records.length > target.records.length) target = group;
+    for (const group of matching) {
+      active.delete(group);
+      if (group === target) continue;
+      for (const key of group.menus) menus.add(key);
+      target.records.push(...group.records);
+    }
+    target.records.push(record);
+    for (const key of menus) {
+      target.menus.add(key);
+      owners.set(key, target);
+    }
+    active.add(target);
+  }
+  const names = new Map(previewPages(versions).map((p) => [p.id, p.name]));
+  const groups = Array.from(active, (group) => {
+    const keys = [...group.menus].sort();
+    const members = group.records.sort(chronological);
+    return {
       id: keys.join('|'),
       menus: keys,
       records: members,
-      changes,
-      name: keys
-        .map((key) => labels.find((p) => p.id === key)?.name || '桌面菜单')
-        .join(' · '),
-    });
-  }
+      changes: mergePreviewChanges(members.map(changesFor)),
+      name: keys.map((key) => names.get(key) || '桌面菜单').join(' · '),
+    };
+  });
   return groups.sort(
     (a, b) => b.records.at(-1)!.createdAt - a.records.at(-1)!.createdAt,
   );

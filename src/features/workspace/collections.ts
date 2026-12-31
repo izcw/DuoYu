@@ -191,6 +191,42 @@ export async function updateSavedTab(
   });
 }
 
+/** One database write per changed collection. A stale selection must never
+ * partially change the other cards or produce a partial sync batch. */
+export async function setSavedTabsStarred(
+  entries: readonly { group: string; id: string }[],
+  starred: boolean,
+) {
+  if (!entries.length) return;
+  const requested = new Map<string, Set<string>>();
+  for (const { group, id } of entries) {
+    const ids = requested.get(group) ?? new Set<string>();
+    ids.add(id);
+    requested.set(group, ids);
+  }
+
+  await database.transaction('rw', database.tabCollections, async () => {
+    const records = await database.tabCollections.bulkGet([
+      ...requested.keys(),
+    ]);
+    const changed: TabCollection[] = [];
+    const now = Date.now();
+    for (const record of records) {
+      if (!record) throw new Error('集合已被移除，请刷新后重试');
+      const targets = requested.get(record.id)!;
+      let dirty = false;
+      for (const tab of record.tabs) {
+        if (!targets.delete(tab.id) || !!tab.starred === starred) continue;
+        tab.starred = starred;
+        dirty = true;
+      }
+      if (targets.size) throw new Error('标签页已被移除，请刷新后重试');
+      if (dirty) changed.push({ ...record, updatedAt: now });
+    }
+    if (changed.length) await database.tabCollections.bulkPut(changed);
+  });
+}
+
 export async function setCollectionColor(id: string, color: CollectionColor) {
   if (
     !(await database.tabCollections.update(id, {

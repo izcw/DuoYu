@@ -1,16 +1,19 @@
 import { dockPages } from '../shortcuts/actions';
 import { accountStorage } from '../../shared/storage/account';
-import { ref } from 'vue';
+import { signal } from '@preact/signals-react';
 import { DESKTOP_GRID_COLUMNS, DESKTOP_ICON_SIZE } from './grid-config';
 import type { GridStack } from 'gridstack';
 import { BoundedWidgetEngine } from '../../shared/BoundedWidgetEngine';
 import { database } from '../../shared/storage/database';
+import { moveLibraryItem } from './library';
 
-export const pageDragError = ref('');
-export const dockIncomingItemId = ref('');
-export const dockInsertBeforeId = ref('');
-export const pageDragActive = ref(false);
-export const folderDragItemId = ref('');
+export const pageDragError = signal('');
+export const dockIncomingItemId = signal('');
+export const dockInsertBeforeId = signal('');
+export const pageDragActive = signal(false);
+export const folderDragItemId = signal('');
+type FolderSlot = { folder: string; index: number };
+export const folderSlot = signal<FolderSlot>();
 let session:
   | {
       id: string;
@@ -24,6 +27,7 @@ let session:
       sourceBounds?: DOMRect;
       switched: boolean;
       fromFolder?: boolean;
+      sourceFolder?: string;
       dockEligible?: boolean;
     }
   | undefined;
@@ -67,6 +71,8 @@ export function beginPageDrag(
   ghost.setAttribute('aria-hidden', 'true');
   Object.assign(ghost.style, {
     position: 'fixed',
+    // The previous drag owner can already be hidden at the hand-off.
+    visibility: 'visible',
     width: `${rect.width}px`,
     height: `${rect.height}px`,
     margin: '0',
@@ -162,10 +168,16 @@ export function beginFolderDrag(
   source: string,
   element: HTMLElement,
   event: MouseEvent,
+  sourceFolder: string,
+  grab?: { x: number; y: number },
 ) {
   beginPageDrag(id, source, element, event);
   if (!session) return;
   session.fromFolder = true;
+  session.sourceFolder = sourceFolder;
+  const bounds = element.getBoundingClientRect();
+  session.offsetX = grab?.x ?? bounds.width / 2;
+  session.offsetY = grab?.y ?? bounds.height / 2;
   folderDragItemId.value = id;
   session.switched = true;
   session.ghost.style.opacity = '1';
@@ -195,18 +207,50 @@ export function cancelPageDrag() {
   dockInsertBeforeId.value = '';
   pageDragActive.value = false;
   folderDragItemId.value = '';
+  folderSlot.value = undefined;
   clearTimeout(timer);
   hover = '';
   session?.ghost.remove();
   if (session) session.original.style.visibility = session.originalVisibility;
   session = undefined;
 }
+/** Use the grid geometry, not a moving icon's hover box, to keep the
+ * insertion slot still while the destination preview makes room. */
+function folderDestination(
+  hit: Element | null,
+  event: MouseEvent | DragEvent,
+): FolderSlot | undefined {
+  if (!session?.sourceFolder) return;
+  const preview = hit
+    ?.closest('.cell-panel')
+    ?.querySelector<HTMLElement>('[data-folder-preview]');
+  const folder = preview?.dataset.folderPreview;
+  if (!preview || !folder || preview.dataset.disabled === 'true') return;
+  const cols = Number(preview.parentElement?.dataset.columns);
+  const rows = Number(preview.parentElement?.dataset.rows);
+  const rect = preview.getBoundingClientRect();
+  if (!cols || !rows || !rect.width || !rect.height) return;
+  const col = Math.min(
+    cols - 1,
+    Math.max(0, Math.floor(((event.clientX - rect.left) * cols) / rect.width)),
+  );
+  const row = Math.min(
+    rows - 1,
+    Math.max(0, Math.floor(((event.clientY - rect.top) * rows) / rect.height)),
+  );
+  const available =
+    Number(preview.dataset.count) - Number(folder === session.sourceFolder);
+  return { folder, index: Math.max(0, Math.min(available, row * cols + col)) };
+}
 function move(event: MouseEvent | DragEvent) {
   if (!session) return;
   point = { x: event.clientX, y: event.clientY };
-  const overDock = document
-    .elementFromPoint(point.x, point.y)
-    ?.closest('.desktop-dock');
+  const hit = document.elementFromPoint(point.x, point.y);
+  const overDock = hit?.closest('.desktop-dock');
+  const slot = folderDestination(hit, event);
+  const prior = folderSlot.peek();
+  if (prior?.folder !== slot?.folder || prior?.index !== slot?.index)
+    folderSlot.value = slot;
   dockIncomingItemId.value = session.dockEligible && overDock ? session.id : '';
   if (dockIncomingItemId.value && overDock) {
     const container = overDock.querySelector<HTMLElement>('.dock-items');
@@ -344,6 +388,22 @@ async function finish(event: MouseEvent | DragEvent) {
   }
   event.preventDefault();
   const target = document.elementFromPoint(event.clientX, event.clientY);
+  const slot = folderDestination(target, event);
+  if (slot && transfer.sourceFolder) {
+    cancelPageDrag();
+    try {
+      await moveLibraryItem(transfer.id, slot.folder, undefined, {
+        sourceFolder: transfer.sourceFolder,
+        sourcePage: transfer.source,
+        targetPage: transfer.target,
+        index: slot.index,
+      });
+    } catch (error) {
+      pageDragError.value =
+        error instanceof Error ? error.message : '移动网址失败，请重试';
+    }
+    return;
+  }
   const valid = target?.closest(
     '.library-scroll,.library-page-menu,.desktop-library',
   );
@@ -468,6 +528,9 @@ async function finish(event: MouseEvent | DragEvent) {
     pageDragError.value = e instanceof Error ? e.message : '跨页移动失败';
   }
 }
+function cancelFolderTransfer() {
+  if (session?.sourceFolder) cancelPageDrag();
+}
 function nativeEnd() {
   if (session && !session.switched) cancelPageDrag();
 }
@@ -486,6 +549,8 @@ export function connectPageDrag(select: (id: string) => void) {
   document.addEventListener('drop', finish, true);
   document.addEventListener('keydown', key, true);
   window.addEventListener('blur', cancelPageDrag);
+  window.addEventListener('pagehide', cancelPageDrag);
+  window.addEventListener('pointercancel', cancelFolderTransfer);
   return () => {
     cancelPageDrag();
     navigate = undefined;
@@ -496,5 +561,7 @@ export function connectPageDrag(select: (id: string) => void) {
     document.removeEventListener('drop', finish, true);
     document.removeEventListener('keydown', key, true);
     window.removeEventListener('blur', cancelPageDrag);
+    window.removeEventListener('pagehide', cancelPageDrag);
+    window.removeEventListener('pointercancel', cancelFolderTransfer);
   };
 }

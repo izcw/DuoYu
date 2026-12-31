@@ -1,22 +1,18 @@
 import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { openGridMenu } from './ui-helpers.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/upload-lifecycle-')),
   {
     headless: true,
-    channel: 'msedge',
-    ignoreDefaultArgs: ['--disable-extensions'],
     viewport: { width: 1440, height: 1000 },
-    args: [
-      `--disable-extensions-except=${extension}`,
-      `--load-extension=${extension}`,
-    ],
+    extension,
   },
 );
 let page;
@@ -35,7 +31,7 @@ try {
   await grid.waitFor();
   await openGridMenu(page, grid);
   await page.getByRole('menuitem', { name: '壁纸商店', exact: true }).click();
-  await page.getByRole('button', { name: '我的壁纸', exact: true }).click();
+  await page.getByRole('radio', { name: '我的壁纸', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: /上传壁纸/ }).click();
   await (

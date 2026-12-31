@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 
 const root = process.cwd();
 const extensionPath = path.join(root, '.output/chrome-mv3');
@@ -17,15 +17,11 @@ assert.deepEqual(
 );
 await mkdir('work', { recursive: true });
 const profile = await mkdtemp(path.join(root, 'work/smoke-profile-'));
-const context = await chromium.launchPersistentContext(profile, {
+const context = await launchExtension(profile, {
   channel: process.env.TEST_BROWSER_CHANNEL || 'chromium',
-  ignoreDefaultArgs: ['--disable-extensions'],
   headless: true,
   viewport: { width: 1440, height: 900 },
-  args: [
-    `--disable-extensions-except=${extensionPath}`,
-    `--load-extension=${extensionPath}`,
-  ],
+  extension: extensionPath,
 });
 try {
   const page = await context.newPage();

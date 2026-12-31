@@ -2,21 +2,18 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/engine-tests-')),
   {
     channel: process.env.TEST_BROWSER_CHANNEL || 'chromium',
     headless: true,
     hasTouch: true,
-    ignoreDefaultArgs: ['--disable-extensions'],
     viewport: { width: 1440, height: 900 },
-    args: [
-      `--disable-extensions-except=${extension}`,
-      `--load-extension=${extension}`,
-    ],
+    extension,
   },
 );
 await context.route('https://api.bimg.cc/**', (r) => r.abort());
@@ -36,7 +33,8 @@ try {
   await guest.goto('chrome://newtab');
   await guest.locator('.engine-trigger').click();
   const choices = guest.locator('.engine-wheel .radial-choice');
-  const order = () => choices.evaluateAll(nodes => nodes.map(node => node.dataset.item));
+  const order = () =>
+    choices.evaluateAll((nodes) => nodes.map((node) => node.dataset.item));
   const before = await order();
   assert.ok(before.length > 1);
   await choices.first().press('Alt+ArrowDown');
@@ -173,7 +171,9 @@ try {
     const observer = new MutationObserver(() => {
       if (wheel.classList.contains('is-open')) return;
       observer.disconnect();
-      const fade = orbit.getAnimations().find((a) => a.transitionProperty === 'opacity');
+      const fade = orbit
+        .getAnimations()
+        .find((a) => a.transitionProperty === 'opacity');
       if (!fade) return;
       fade.currentTime = Number(fade.effect.getTiming().duration) / 2;
       wheel.closingFrame = {
@@ -187,7 +187,9 @@ try {
     .getByRole('menuitemradio', { name: 'Google', exact: true })
     .click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  const closing = await page.locator('.engine-wheel').evaluate((el) => el.closingFrame);
+  const closing = await page
+    .locator('.engine-wheel')
+    .evaluate((el) => el.closingFrame);
   assert.ok(closing, 'the engine wheel must start a closing transition');
   assert.ok(
     closing.opacity > 0 && closing.opacity < 1,

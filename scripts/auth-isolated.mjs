@@ -15,7 +15,8 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { build } from 'wxt';
 import { openGridMenu } from './ui-helpers.mjs';
 import {
@@ -44,13 +45,26 @@ import { idRoot } from './fixtures/id-root.mjs';
 await mkdir('work', { recursive: true });
 const evidence = await mkdtemp(path.resolve('work/auth-isolated-'));
 const idDist = path.join(evidence, 'admin/dist');
-await cp(path.join(idRoot, 'admin/dist'), idDist, { recursive: true });
+await cp(
+  process.env.DUOYU_TEST_ID_DIST || path.join(idRoot, 'admin/dist'),
+  idDist,
+  { recursive: true },
+);
+// Go serves these plain scripts alongside the login bundle. Older admin
+// builds can contain just the CSS. Stage the files used by the current Go
+// templates in the disposable test tree, leaving the existing dist untouched.
+await cp(path.join(idRoot, 'admin/public/auth'), path.join(idDist, 'auth'), {
+  recursive: true,
+});
 // The standalone login bundle is a separate build step. Fail before creating
 // fixtures if a partial admin build removed it.
 for (const asset of [
   'index.html',
   'login-ui/message.js',
   'login-ui/message.css',
+  'auth/client.js',
+  'auth/qr.js',
+  'auth/login.js',
 ]) {
   const content = await readFile(path.join(idDist, asset)).catch((cause) => {
     throw new Error(
@@ -316,20 +330,12 @@ try {
     mode: 'production',
   });
   const extension = path.join(evidence, 'extension/chrome-mv3');
-  context = await chromium.launchPersistentContext(
-    path.join(evidence, 'profile'),
-    {
-      channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
-      headless: true,
-      viewport: { width: 1440, height: 1000 },
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [
-        `--ignore-certificate-errors-spki-list=${pin}`,
-        `--load-extension=${extension}`,
-        `--disable-extensions-except=${extension}`,
-      ],
-    },
-  );
+  context = await launchExtension(path.join(evidence, 'profile'), {
+    headless: true,
+    viewport: { width: 1440, height: 1000 },
+    extension,
+    args: [`--ignore-certificate-errors-spki-list=${pin}`],
+  });
   await context.route('**/api/auth/code', (r) => r.abort());
   context.setDefaultTimeout(15000);
   context.setDefaultNavigationTimeout(30000);
@@ -515,7 +521,7 @@ try {
     waitForItem: false,
   });
   await page.getByRole('menuitem', { name: '壁纸商店', exact: true }).click();
-  await page.getByRole('button', { name: '必应', exact: true }).click();
+  await page.getByRole('radio', { name: '必应', exact: true }).click();
   const bingCard = page.getByRole('button', {
     name: '应用壁纸 重装验收',
     exact: true,
@@ -678,19 +684,11 @@ try {
   assert.equal(denied.status, 403);
   await context.close();
   context = undefined;
-  context = await chromium.launchPersistentContext(
-    path.join(evidence, 'profile'),
-    {
-      channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
-      headless: true,
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [
-        `--ignore-certificate-errors-spki-list=${pin}`,
-        `--load-extension=${extension}`,
-        `--disable-extensions-except=${extension}`,
-      ],
-    },
-  );
+  context = await launchExtension(path.join(evidence, 'profile'), {
+    headless: true,
+    extension,
+    args: [`--ignore-certificate-errors-spki-list=${pin}`],
+  });
   await context.route('https://api.bimg.cc/**', (r) => r.abort());
   page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/newtab.html`);
@@ -756,19 +754,11 @@ try {
     );
     assert.equal(legacy.rowCount, 1);
   }
-  context = await chromium.launchPersistentContext(
-    path.join(evidence, 'fresh-profile'),
-    {
-      channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
-      headless: true,
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [
-        `--ignore-certificate-errors-spki-list=${pin}`,
-        `--load-extension=${extension}`,
-        `--disable-extensions-except=${extension}`,
-      ],
-    },
-  );
+  context = await launchExtension(path.join(evidence, 'fresh-profile'), {
+    headless: true,
+    extension,
+    args: [`--ignore-certificate-errors-spki-list=${pin}`],
+  });
   context.setDefaultTimeout(15000);
   await context.route('**/api/auth/code', (r) => r.abort());
   await context.route('**/api/service/mail', (r) => r.abort());
@@ -941,11 +931,16 @@ try {
     page.locator('.cell-link[aria-label="打开收藏 真实认证同步收藏"]'),
   ).toBeVisible({ timeout: 30000 });
   await expect(official).toHaveCount(0);
+  await page.screenshot({
+    path: path.join(evidence, 'second-device.png'),
+    animations: 'disabled',
+  });
   console.log(
     'PASS fresh browser profile pulls actual cloud data after real login',
   );
   const incoming = (await openMemoWall()).locator(`[data-memo-id="${memoId}"]`);
   await expect(incoming.locator('strong')).toHaveText('第一台设备');
+  await expect(incoming).toBeInViewport({ ratio: 0.99 });
   await incoming.locator('.memo-preview').click();
   const peerEditor = incoming.getByRole('textbox', { name: '便签正文' });
   await expect(peerEditor.locator('strong')).toHaveText('第一台设备');
@@ -955,6 +950,10 @@ try {
   await page.keyboard.insertText('第二台设备补充');
   await peerEditor.press('Escape');
   await expect.poll(cloudMemoBody, { timeout: 30_000 }).toBe(revisedMarkdown);
+  await page.screenshot({
+    path: path.join(evidence, 'signed-in-memo.png'),
+    animations: 'disabled',
+  });
   await leaveMemoWall();
   await page.getByRole('button', { name: '切换桌面', exact: true }).click();
   const desktopButton = (id) =>
@@ -1000,19 +999,11 @@ try {
   await desktopButton('default').click();
   await expect.poll(resumeDesktop, { timeout: 30000 }).toBe('default');
   await context.close();
-  context = await chromium.launchPersistentContext(
-    path.join(evidence, 'profile'),
-    {
-      channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
-      headless: true,
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [
-        `--ignore-certificate-errors-spki-list=${pin}`,
-        `--load-extension=${extension}`,
-        `--disable-extensions-except=${extension}`,
-      ],
-    },
-  );
+  context = await launchExtension(path.join(evidence, 'profile'), {
+    headless: true,
+    extension,
+    args: [`--ignore-certificate-errors-spki-list=${pin}`],
+  });
   await context.clearCookies();
   page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/newtab.html`);

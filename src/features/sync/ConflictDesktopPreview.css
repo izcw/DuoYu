@@ -1,0 +1,68 @@
+.preview-viewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: var(--wallpaper-fallback, #dedfe1);
+}
+.preview-desktop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  isolation: isolate;
+  color: white;
+  overflow: hidden;
+}
+.conflict-region {
+  outline: 3px solid #ffad32;
+  outline-offset: -3px;
+}
+.preview-focus {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.preview-grid {
+  position: absolute;
+  inset: 22px 18px 26px;
+  z-index: 2;
+}
+.preview-desktop .workspace-preview {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  width: auto;
+  height: auto;
+  padding: 32px;
+  overflow: auto;
+  background: transparent;
+}
+.preview-folder {
+  border: 1px solid #ffffff70;
+  border-radius: 24px;
+  background: #ffffff20;
+  padding: 12px;
+}
+.preview-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 3;
+  color: white;
+  text-shadow: 0 1px 4px #0008;
+  font-size: 13px;
+  pointer-events: none;
+}
+.preview-warning {
+  font-size: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  color: #986b36;
+  background: #fff8ed;
+}
+.preview-grid .ui-resizable-handle {
+  display: none !important;
+}

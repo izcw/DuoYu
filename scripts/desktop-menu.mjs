@@ -2,22 +2,18 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { openGridMenu } from './ui-helpers.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 1200 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -46,13 +42,25 @@ try {
       return;
     }
     const rect = await grid.boundingBox();
-    const cellWidth = rect.width / await grid.evaluate(el => el.gridstack.getColumn());
-    await grid.click({ button: 'right', position: { x: (column + 0.5) * cellWidth, y: 20 } });
+    const cellWidth =
+      rect.width / (await grid.evaluate((el) => el.gridstack.getColumn()));
+    await grid.click({
+      button: 'right',
+      position: { x: (column + 0.5) * cellWidth, y: 20 },
+    });
     await expect(page.getByRole('menu', { name: '收藏页菜单' })).toBeVisible();
   }
   await menu(6);
-  await expect(page.getByRole('menu', { name: '收藏页菜单' }).getByRole('menuitem')).toHaveText([
-    '添加网址', '新建文件夹', '图标搜索', '组件商店', '壁纸商店', '自动布局', '设置',
+  await expect(
+    page.getByRole('menu', { name: '收藏页菜单' }).getByRole('menuitem'),
+  ).toHaveText([
+    '添加网址',
+    '新建文件夹',
+    '图标搜索',
+    '组件商店',
+    '壁纸商店',
+    '自动布局',
+    '设置',
   ]);
   await page.getByRole('menuitem', { name: '新建文件夹', exact: true }).click();
   const addedFolder = page
@@ -120,7 +128,7 @@ try {
   await page.keyboard.press('Escape');
   await menu();
   await page.getByRole('menuitem', { name: '设置', exact: true }).click();
-  await page.getByRole('button', { name: '备份与恢复', exact: true }).click();
+  await page.getByRole('radio', { name: '备份与恢复', exact: true }).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: '导出备份', exact: true }).click();
   const download = await downloading;
@@ -133,7 +141,7 @@ try {
   await expect(
     page.getByRole('dialog', { name: '壁纸商店', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: '我的壁纸', exact: true }).click();
+  await page.getByRole('radio', { name: '我的壁纸', exact: true }).click();
   const choosing = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: /上传壁纸/ }).click();
   await (
@@ -149,25 +157,30 @@ try {
   async function savedWallpaper() {
     return page.evaluate(async () => {
       const db = await new Promise((resolve, reject) => {
-        const open = indexedDB.open('duoyu-account-' + localStorage.getItem('duoyu-sync-account'));
+        const open = indexedDB.open(
+          'duoyu-account-' + localStorage.getItem('duoyu-sync-account'),
+        );
         open.onsuccess = () => resolve(open.result);
         open.onerror = () => reject(open.error);
       });
       try {
         return await new Promise((resolve, reject) => {
-          const request = db.transaction('preferences').objectStore('preferences').get('wallpaperDesktop:default');
+          const request = db
+            .transaction('preferences')
+            .objectStore('preferences')
+            .get('wallpaperDesktop:default');
           request.onsuccess = () => resolve(request.result?.value.selection);
           request.onerror = () => reject(request.error);
         });
-      } finally { db.close(); }
+      } finally {
+        db.close();
+      }
     });
   }
   await expect.poll(savedWallpaper).toBe('upload');
   await page.keyboard.press('Escape');
   await menu();
-  await page
-    .getByRole('menuitem', { name: '自动布局', exact: true })
-    .click();
+  await page.getByRole('menuitem', { name: '自动布局', exact: true }).click();
   assert.equal(await grid.evaluate((el) => el.gridstack.engine.mode), 'top');
   await page.waitForTimeout(500);
   await page.reload();
@@ -181,7 +194,7 @@ try {
   await expect(
     page.getByRole('dialog', { name: '设置', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: '常规设置', exact: true }).click();
+  await page.getByRole('radio', { name: '常规设置', exact: true }).click();
   await page
     .getByRole('combobox', { name: '当前页面布局', exact: true })
     .click();

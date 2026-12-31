@@ -1,0 +1,26 @@
+.workspace-favicon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 9px;
+  background: rgb(239 239 237 / 12%);
+  font-size: 13px;
+  font-weight: 600;
+}
+/* Transparent fill must also clear the favicon's default placeholder tint. */
+.cell-icon[data-material='fill'][data-transparent='true'] > .workspace-favicon,
+.icon-options[data-material='fill'][data-transparent='true']
+  .cell-icon
+  > .workspace-favicon {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.workspace-favicon img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}

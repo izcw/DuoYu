@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir, readFile } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const profile = await mkdtemp(path.resolve('work/wallpaper-tests-'));
 const extension = path.resolve('.output/chrome-mv3');
@@ -12,17 +13,15 @@ let mode = 'image';
 let releaseDownload;
 let context;
 async function launch() {
-  context = await chromium.launchPersistentContext(profile, {
+  context = await launchExtension(profile, {
     channel: process.env.TEST_BROWSER_CHANNEL || 'chromium',
     headless: true,
     timezoneId: 'Asia/Shanghai',
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--disable-extensions-except=${extension}`,
-      `--load-extension=${extension}`,
-    ],
+    extension,
   });
-  await context.route('**/api/v1/guest-template',r=>r.fulfill({json:{configured:false,revision:'',entities:[]}}));
+  await context.route('**/api/v1/guest-template', (r) =>
+    r.fulfill({ json: { configured: false, revision: '', entities: [] } }),
+  );
   await context.route('https://api.bimg.cc/**', async (r) => {
     requests++;
     if (mode === 'offline') return r.abort();
@@ -51,12 +50,12 @@ async function record(page, action = 'read') {
             value = get.result?.value;
             if (action === 'stale' && value) {
               value.sourceUrl = 'yesterday';
-              table.put({id:'dailyImageCache',value});
+              table.put({ id: 'dailyImageCache', value });
             }
             if (action === 'clear') table.delete('dailyImageCache');
             if (action === 'corrupt' && value) {
               value.blob = new Blob(['bad'], { type: 'image/png' });
-              table.put({id:'dailyImageCache',value});
+              table.put({ id: 'dailyImageCache', value });
             }
           };
           tx.oncomplete = () => {
@@ -102,7 +101,9 @@ try {
   });
   const expectSingleDecode = async () => {
     const imageURL = await page.locator('.wallpaper img').getAttribute('src');
-    assert.deepEqual(await page.evaluate(() => window.wallpaperDecodes), [imageURL]);
+    assert.deepEqual(await page.evaluate(() => window.wallpaperDecodes), [
+      imageURL,
+    ]);
   };
   await page.goto('chrome://newtab');
   await loaded(page);
@@ -111,7 +112,9 @@ try {
   assert.equal(requests, 1);
   await expect
     .poll(() =>
-      page.evaluate(() => localStorage.getItem('guest-template:duoyu:wallpaper-preview')),
+      page.evaluate(() =>
+        localStorage.getItem('guest-template:duoyu:wallpaper-preview'),
+      ),
     )
     .toBeTruthy();
   await page.addInitScript(() => {
@@ -187,7 +190,9 @@ try {
   console.log('PASS reconnect updates cache');
   await record(page, 'clear');
   mode = 'offline';
-  await page.evaluate(() => localStorage.removeItem('guest-template:duoyu:wallpaper-preview'));
+  await page.evaluate(() =>
+    localStorage.removeItem('guest-template:duoyu:wallpaper-preview'),
+  );
   await page.emulateMedia({ colorScheme: 'light' });
   await page.reload();
   await expect(page.locator('.wallpaper-status')).toBeVisible();
@@ -296,7 +301,9 @@ try {
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(localStorage.getItem('guest-template:duoyu:wallpaper-preview')).sourceUrl,
+          JSON.parse(
+            localStorage.getItem('guest-template:duoyu:wallpaper-preview'),
+          ).sourceUrl,
       ),
     )
     .not.toContain('2000-1-1');

@@ -47,7 +47,9 @@ const bindings = {
   useRoute: () => route,
   useRouter: () => ({ push() {} }),
   onBeforeRouteLeave() {},
-  onBeforePageRefresh(fn) { assert.equal(typeof fn, 'function'); },
+  onBeforePageRefresh(fn) {
+    assert.equal(typeof fn, 'function');
+  },
   onBeforeRouteUpdate() {},
   onBeforeUnmount: (fn) => disposers.push(fn),
   window: { addEventListener() {}, removeEventListener() {} },

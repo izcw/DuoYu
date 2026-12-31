@@ -1,4 +1,6 @@
-import { onMounted, onUnmounted, ref } from 'vue';
+import { useLayoutEffect, useRef } from 'react';
+import { useSignal } from '@preact/signals-react';
+
 import { database, type WidgetLayoutRecord } from './storage/database';
 import type { WidgetLink } from '../features/desktop/widget-links';
 
@@ -11,10 +13,10 @@ export function useIconGrid(options: {
 }) {
   const defaults = options.groups;
   const capacity = options.columns * options.rows;
-  const cards = ref(
+  const cards = useSignal(
     defaults.map((group) => ({ ...group, links: [...group.links] })),
   );
-  const linkDrag = ref<{
+  const linkDrag = useSignal<{
     pointerId: number;
     groupId: string;
     link: WidgetLink;
@@ -24,23 +26,25 @@ export function useIconGrid(options: {
     startY: number;
     active: boolean;
   }>();
-  const dropTarget = ref<{ groupId: string; index: number }>();
-  const notice = ref('');
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  let queue = Promise.resolve();
-  const ready = ref(false);
-  let original: typeof cards.value | undefined;
+  const dropTarget = useSignal<{ groupId: string; index: number }>();
+  const notice = useSignal('');
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const queue = useRef(Promise.resolve());
+  const ready = useSignal(false);
+  const original = useRef<typeof cards.value | undefined>(undefined);
   function message(text: string) {
     notice.value = text;
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => (notice.value = ''), 2500);
+    clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => (notice.value = ''), 2500);
   }
   function save() {
     const groups = cards.value.map((group) => ({
       id: group.id,
       linkIds: group.links.map((link) => link.id),
     }));
-    queue = queue
+    queue.current = queue.current
       .then(async () => {
         await database.widgetLayouts.put({ id: options.storageKey, groups });
       })
@@ -52,7 +56,7 @@ export function useIconGrid(options: {
     link: WidgetLink,
   ) {
     if (!ready.value || event.button !== 0 || !event.isPrimary) return;
-    original = cards.value.map((group) => ({
+    original.current = cards.value.map((group) => ({
       ...group,
       links: [...group.links],
     }));
@@ -142,17 +146,17 @@ export function useIconGrid(options: {
     destination.links.splice(to, 0, link!);
   }
   function cancel() {
-    if (original) cards.value = original;
-    original = undefined;
+    if (original.current) cards.value = original.current;
+    original.current = undefined;
     linkDrag.value = undefined;
     dropTarget.value = undefined;
   }
-  let suppressUntil = 0;
+  const suppressUntil = useRef(0);
   function up(event: PointerEvent) {
     const drag = linkDrag.value;
     if (!drag || event.pointerId !== drag.pointerId) return;
     if (drag.active) {
-      suppressUntil = performance.now() + 400;
+      suppressUntil.current = performance.now() + 400;
       const destination = cards.value.find(
         (group) => group.id === dropTarget.value?.groupId,
       );
@@ -161,7 +165,7 @@ export function useIconGrid(options: {
         dropTarget.value &&
         destination.links.some((link) => link.id === drag.link.id)
       ) {
-        original = undefined;
+        original.current = undefined;
         save();
       } else if (destination && destination.links.length >= capacity) {
         message(`这张卡片已满，最多放置 ${capacity} 个图标`);
@@ -170,73 +174,77 @@ export function useIconGrid(options: {
     cancel();
   }
   function click(event: MouseEvent) {
-    if (performance.now() < suppressUntil) {
+    if (performance.now() < suppressUntil.current) {
       event.preventDefault();
       event.stopImmediatePropagation();
-      suppressUntil = 0;
+      suppressUntil.current = 0;
     }
   }
   function key(event: KeyboardEvent) {
     if (event.key === 'Escape' && linkDrag.value) {
-      if (linkDrag.value.active) suppressUntil = performance.now() + 400;
+      if (linkDrag.value.active)
+        suppressUntil.current = performance.now() + 400;
       cancel();
     }
   }
-  onMounted(async () => {
-    document.addEventListener('pointermove', move, { passive: false });
-    document.addEventListener('pointerup', up);
-    document.addEventListener('pointercancel', cancel);
-    document.addEventListener('click', click, true);
-    document.addEventListener('keydown', key);
-    window.addEventListener('blur', cancel);
-    try {
-      const stored = await database.widgetLayouts.get(options.storageKey);
-      if (stored) {
-        const all = new Map(
-          defaults
-            .flatMap((group) => group.links)
-            .map((link) => [link.id, link]),
-        );
-        const used = new Set<string>();
-        cards.value = cards.value.map((group) => ({
-          ...group,
-          links: (
-            stored.groups.find((entry) => entry.id === group.id)?.linkIds ?? []
-          )
-            .flatMap((id) => {
-              const link = all.get(id);
-              if (!link || used.has(id)) return [];
-              used.add(id);
-              return [link];
-            })
-            .slice(0, capacity),
-        }));
-        for (const group of defaults)
-          for (const link of group.links)
-            if (!used.has(link.id)) {
-              const destination =
-                cards.value.find(
-                  (item) =>
-                    item.id === group.id && item.links.length < capacity,
-                ) ?? cards.value.find((item) => item.links.length < capacity);
-              destination?.links.push(link);
-            }
+  useLayoutEffect(() => {
+    void (async () => {
+      document.addEventListener('pointermove', move, { passive: false });
+      document.addEventListener('pointerup', up);
+      document.addEventListener('pointercancel', cancel);
+      document.addEventListener('click', click, true);
+      document.addEventListener('keydown', key);
+      window.addEventListener('blur', cancel);
+      try {
+        const stored = await database.widgetLayouts.get(options.storageKey);
+        if (stored) {
+          const all = new Map(
+            defaults
+              .flatMap((group) => group.links)
+              .map((link) => [link.id, link]),
+          );
+          const used = new Set<string>();
+          cards.value = cards.value.map((group) => ({
+            ...group,
+            links: (
+              stored.groups.find((entry) => entry.id === group.id)?.linkIds ??
+              []
+            )
+              .flatMap((id) => {
+                const link = all.get(id);
+                if (!link || used.has(id)) return [];
+                used.add(id);
+                return [link];
+              })
+              .slice(0, capacity),
+          }));
+          for (const group of defaults)
+            for (const link of group.links)
+              if (!used.has(link.id)) {
+                const destination =
+                  cards.value.find(
+                    (item) =>
+                      item.id === group.id && item.links.length < capacity,
+                  ) ?? cards.value.find((item) => item.links.length < capacity);
+                destination?.links.push(link);
+              }
+        }
+      } catch {
+        message('无法读取本地布局，已使用默认排列');
+      } finally {
+        ready.value = true;
       }
-    } catch {
-      message('无法读取本地布局，已使用默认排列');
-    } finally {
-      ready.value = true;
-    }
-  });
-  onUnmounted(() => {
-    clearTimeout(noticeTimer);
-    document.removeEventListener('pointermove', move);
-    document.removeEventListener('pointerup', up);
-    document.removeEventListener('pointercancel', cancel);
-    document.removeEventListener('click', click, true);
-    document.removeEventListener('keydown', key);
-    window.removeEventListener('blur', cancel);
-  });
+    })();
+    return () => {
+      clearTimeout(noticeTimer.current);
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', cancel);
+      document.removeEventListener('click', click, true);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('blur', cancel);
+    };
+  }, []);
   return {
     cards,
     ready,

@@ -1,0 +1,453 @@
+.selection-locked .library-cell-grid > .grid-stack-item {
+  cursor: pointer;
+}
+/* Nested folder grids explicitly enable pointer events; override every child
+   so the outer card owns the complete selection drag surface. */
+.selection-locked .library-cell-grid > .grid-stack-item * {
+  pointer-events: none !important;
+}
+.selection-locked .ui-resizable-handle,
+.selection-locked .cell-resize {
+  display: none !important;
+}
+.grid-stack-item.grid-selected {
+  --tile-highlight-color: #fff;
+}
+.library-preview .grid-stack-item.conflict-highlight {
+  --tile-highlight-color: #feb43f;
+}
+.grid-stack-item:is(.grid-selected, .conflict-highlight)[data-kind='link']
+  > .cell-tile,
+.grid-stack-item:is(.grid-selected, .conflict-highlight)[data-kind='link']
+  > .cell-tile
+  > .cell-link {
+  overflow: visible;
+}
+.grid-stack-item:is(.grid-selected, .conflict-highlight)
+  > .cell-tile
+  > .cell-link
+  > .cell-icon.glass-interaction-target,
+.grid-stack-item:is(.grid-selected, .conflict-highlight)
+  > .cell-tile.cell-panel {
+  outline: 2px solid var(--tile-highlight-color, #fff);
+  outline-offset: 0;
+}
+/* Selection and conflict frames share the same exterior glass boundary. */
+.grid-stack-item:is(.grid-selected, .conflict-highlight)
+  > .cell-tile.cell-panel.desktop-card-glass {
+  clip-path: none;
+}
+
+.library-grid-container {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.grid-view-switch {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 32px;
+}
+.grid-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 16px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--theme-control) 94%, transparent);
+  box-shadow: inset 0 0 0 1px var(--theme-border);
+  color: var(--theme-text);
+  transition: background 150ms ease;
+}
+.grid-view-switch button:hover {
+  background: var(--theme-hover);
+}
+.library-grid-container:is(.is-reflow, .is-original) {
+  height: 100% !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+  justify-content: safe center !important;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.grid-view-switch + .library-grid-container {
+  height: calc(100% - 32px) !important;
+}
+.is-original {
+  align-items: flex-start;
+}
+.is-original > .library-cell-grid,
+.is-reflow > .library-cell-grid {
+  transform: none !important;
+  margin: 0 !important;
+}
+.is-reflow > .library-cell-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--compact-columns), minmax(0, 1fr));
+  grid-auto-rows: 94px;
+  justify-content: center;
+  width: min(100%, 1344px) !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+}
+.is-reflow.folder-strip > .library-cell-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.is-reflow.folder-strip .library-cell-grid > .grid-stack-item {
+  flex: 0 0 min(100%, var(--folder-width));
+  height: var(--folder-height) !important;
+}
+.is-reflow .grid-guide-cells,
+.is-reflow .ui-resizable-handle {
+  display: none !important;
+}
+.is-reflow .library-cell-grid > .grid-stack-item {
+  position: relative !important;
+  inset: auto !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0;
+  min-height: 0;
+  transition: none;
+}
+.library-grid-container:not(.is-reflow, .is-original) .tile-caption {
+  font-size: clamp(12px, calc(12px / var(--grid-scale, 1)), 16px) !important;
+}
+.is-reflow .tile-caption,
+.is-original .tile-caption {
+  font-size: 12px !important;
+}
+.is-reflow .cell-widget {
+  padding: 8px;
+}
+.is-reflow .folder-cells {
+  inset-inline: 6px;
+}
+.is-reflow .folder-cells .folder-icon {
+  max-width: 100%;
+  max-height: 100%;
+}
+.cell-tile {
+  min-width: 0;
+  min-height: 0;
+  border-radius: 20px;
+}
+.cell-panel {
+  overflow: hidden;
+}
+.cell-link {
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  border-radius: 16px;
+  background: transparent;
+  color: white;
+  font-size: 11px;
+  overflow: hidden;
+}
+.cell-label {
+  display: block;
+  min-width: 0;
+  flex-shrink: 0;
+  width: 100%;
+  white-space: nowrap;
+  text-align: center;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.folder-border {
+  border: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  cursor: pointer;
+  border-radius: inherit;
+}
+.folder-cells {
+  position: absolute;
+  inset: 14px;
+  inset-block: clamp(0px, calc((100% - 48px) / 2), 14px);
+  display: grid;
+  gap: 0;
+  pointer-events: none;
+}
+.folder-cells .cell-icon {
+  width: min(48px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+}
+.folder-cells .cell-link {
+  pointer-events: auto;
+  padding: 0;
+}
+/* Captions and drag guides use the same reserved space below the content. */
+.library-cell-grid {
+  margin-inline: 0;
+  --grid-caption-space: 20px;
+}
+/* Keep every name outside the card, within its allocated grid cell. */
+.library-cell-grid > .grid-stack-item > .cell-tile {
+  bottom: calc(var(--gs-item-margin-bottom, 8px) + var(--grid-caption-space));
+}
+.tile-caption {
+  border: 0;
+  position: absolute;
+  bottom: var(--gs-item-margin-bottom, 8px);
+  left: var(--gs-item-margin-left, 8px);
+  right: var(--gs-item-margin-right, 8px);
+  width: auto;
+}
+.library-cell-grid > [data-kind='link'] > .tile-caption {
+  top: calc(
+    var(--gs-item-margin-top, 8px) + var(--link-content-offset, 0px) +
+      min(
+        var(--cell-icon-size),
+        100% - var(--gs-item-margin-top, 8px) -
+          var(--gs-item-margin-bottom, 8px) - var(--grid-caption-space)
+      ) +
+      4px
+  );
+  bottom: auto;
+}
+.cell-tile > .cell-link {
+  padding: var(--link-content-offset, 0px) 0 0;
+  justify-content: flex-start;
+}
+.cell-tile > .cell-link > .cell-icon {
+  max-width: 100%;
+  max-height: 100%;
+}
+.cell-resize {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  bottom: 0;
+  width: 23px;
+  height: 23px;
+  background: transparent;
+  color: white;
+  font-size: 22px !important;
+  cursor: nwse-resize;
+  touch-action: none;
+  pointer-events: none;
+}
+.cell-resize:focus-visible {
+  transform: rotate(90deg);
+  background: url('/images/resize-corner.png') center / 16px 16px no-repeat;
+}
+.cell-sort {
+  box-shadow: -5px 0 0 -2px white;
+}
+.cell-merge::after {
+  box-shadow: none !important;
+  border: 0 !important;
+}
+.cell-merge {
+  outline: none;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.cell-actions {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 6;
+  display: flex;
+  gap: 3px;
+  font-size: 10px;
+}
+.cell-actions button {
+  border-radius: 6px;
+  padding: 4px;
+}
+.cell-widget {
+  height: 100%;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow: hidden;
+}
+.cell-widget header {
+  font-size: 12px;
+  font-weight: 600;
+}
+.cell-widget strong {
+  font-size: 30px;
+  line-height: 1;
+}
+.cell-widget small {
+  font-size: 10px;
+  opacity: 0.65;
+}
+.cell-widget textarea {
+  border: 0 !important;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+}
+.cell-widget textarea::placeholder {
+  color: currentColor;
+  opacity: 0.82;
+}
+.cell-widget.single-row {
+  padding-block: 5px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: row;
+  gap: 10px;
+}
+.cell-widget.single-column {
+  padding-inline: 6px;
+  text-align: center;
+  justify-content: center;
+}
+.cell-widget.single-row[data-widget='weather'] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  gap: 0 12px;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.cell-widget.single-row[data-widget='weather'] strong {
+  grid-row: 1 / -1;
+  font-size: 25px;
+  white-space: nowrap;
+}
+.cell-widget.single-row[data-widget='weather'] small {
+  font-size: 11px;
+  opacity: 0.85;
+}
+.cell-widget.single-row textarea {
+  align-self: stretch;
+  min-width: 0;
+}
+.cell-widget:has(.note-grip) {
+  padding-inline-start: 4px;
+  gap: 2px;
+}
+.note-grip {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  align-self: stretch;
+  cursor: grab;
+  touch-action: none;
+}
+.note-grip::before {
+  content: '';
+  width: 10px;
+  height: 20px;
+  background: radial-gradient(circle, currentColor 1.2px, transparent 1.4px)
+    center / 5px 5px;
+  opacity: 0.55;
+  transition: opacity 140ms ease;
+}
+.note-grip:hover::before {
+  opacity: 1;
+}
+.note-grip:active {
+  cursor: grabbing;
+}
+.cell-widget[data-widget='calendar'] {
+  padding-block: 9px;
+  gap: 4px;
+}
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  align-items: center;
+  flex: 1;
+  min-height: 0;
+  gap: 1px 3px;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  overflow: hidden;
+}
+.calendar b {
+  font-weight: 400;
+  border-radius: 5px;
+}
+.calendar .today {
+  font-weight: 700;
+  background: var(--theme-text);
+  color: var(--theme-panel);
+}
+.expanded-folder {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.folder-close {
+  margin-top: 12px;
+  padding: 6px 12px;
+  border-radius: 10px;
+}
+.folder-pages {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.folder-pages button {
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.folder-title {
+  color: inherit;
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: text;
+}
+.folder-dialog input {
+  max-width: 100%;
+  color: inherit;
+  background: rgb(239 239 237 / 12%);
+  border: 0;
+  border-radius: 8px;
+  padding: 8px;
+  text-align: center;
+}
+.folder-pages button {
+  width: 20px;
+  height: 20px;
+  padding: 6px;
+  background: transparent;
+  border: 0;
+}
+.folder-page-dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wall-ink);
+  opacity: 0.4;
+}
+.folder-pages button[aria-pressed='true'] .folder-page-dot {
+  opacity: 1;
+}

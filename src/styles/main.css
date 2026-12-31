@@ -1,7 +1,7 @@
 @import url('./tokens.css');
 @import url('./glass.css');
 
-* {
+:where(*:not([data-glass-host], [data-glass-host] *)) {
   box-sizing: border-box;
 }
 html,
@@ -67,17 +67,29 @@ html[data-fallback-theme='light']:not([data-wallpaper-preview='ready']):not(
   .dock-entry[data-dock-id^='duoyu-'] .dock-tile > img {
     filter: brightness(0);
   }
-  .home-nav-hint svg { filter: none; }
-  .search-box { background-color: rgb(255 255 255 / 42%); }
-  .desktop-icon-caption { text-shadow: 0 1px 3px #ffffff90; }
-  .dock-dot.active { background: #222; }
-  .dock-divider { background: rgb(0 0 0 / 18%); }
-  .side-menu-choice[aria-pressed='true'] .side-menu-letter { fill: #fff; }
+  .home-nav-hint svg {
+    filter: none;
+  }
+  .search-box {
+    background-color: rgb(255 255 255 / 42%);
+  }
+  .desktop-icon-caption {
+    text-shadow: 0 1px 3px #ffffff90;
+  }
+  .dock-dot.active {
+    background: #222;
+  }
+  .dock-divider {
+    background: rgb(0 0 0 / 18%);
+  }
+  .side-menu-choice[aria-pressed='true'] .side-menu-letter {
+    fill: #fff;
+  }
   .dock-entry:focus-visible {
     outline-color: #333;
   }
 }
-button,
+button:not([data-glass-host], [data-glass-host] button),
 input,
 textarea {
   font: inherit;
@@ -138,20 +150,38 @@ html[data-wallpaper-preview='ready'] .wallpaper-shade,
   opacity: 1;
 }
 html[data-bright-wallpaper][data-fallback-theme='light'] .wallpaper-shade {
-  background: linear-gradient(rgb(255 255 255 / 30%), rgb(255 255 255 / 10%), rgb(255 255 255 / 25%));
+  background: linear-gradient(
+    rgb(255 255 255 / 30%),
+    rgb(255 255 255 / 10%),
+    rgb(255 255 255 / 25%)
+  );
 }
 html[data-bright-wallpaper][data-fallback-theme='dark'] .wallpaper-shade {
-  background: linear-gradient(rgb(9 15 24 / 60%), rgb(9 15 24 / 44%), rgb(9 15 24 / 60%));
+  background: linear-gradient(
+    rgb(9 15 24 / 60%),
+    rgb(9 15 24 / 44%),
+    rgb(9 15 24 / 60%)
+  );
 }
 html.workspace-active[data-fallback-theme='light']:has(.workspace-board) {
-  .desktop-corner-actions { color: var(--theme-text); }
+  .desktop-corner-actions {
+    color: var(--theme-text);
+  }
   .dock-entry[data-dock-id^='duoyu-'] .dock-tile > img,
   .account-entry img[src='/images/user.png'],
-  .desktop-switch-entry img { filter: var(--theme-icon-filter); }
-  .dock-dot.active { background: var(--theme-text); }
-  .dock-divider { background: var(--theme-border); }
+  .desktop-switch-entry img {
+    filter: var(--theme-icon-filter);
+  }
+  .dock-dot.active {
+    background: var(--theme-text);
+  }
+  .dock-divider {
+    background: var(--theme-border);
+  }
 }
-html[data-fallback-theme='dark'] .workspace-favicon > img[src='/images/github.png'] {
+html[data-fallback-theme='dark']
+  .workspace-favicon
+  > img[src='/images/github.png'] {
   filter: brightness(0) invert(1);
 }
 .newtab {
@@ -160,12 +190,6 @@ html[data-fallback-theme='dark'] .workspace-favicon > img[src='/images/github.pn
   min-height: 100svh;
   display: flex;
   flex-direction: column;
-  padding: clamp(110px, 18vh, 120px) 24px 32px;
-}
-.start-panel {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
 }
 .clock {
   text-align: center;
@@ -331,8 +355,14 @@ html[data-fallback-theme='dark'] .workspace-favicon > img[src='/images/github.pn
   animation: show-suggestions 160ms var(--motion-enter);
 }
 @keyframes show-suggestions {
-  from { opacity: 0; transform: translateY(-5px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 .suggestion-list {
   list-style: none;
@@ -400,21 +430,29 @@ html[data-fallback-theme='dark'] .workspace-favicon > img[src='/images/github.pn
   filter: var(--theme-icon-filter);
   opacity: 0.72;
 }
-.search-suggestions .glass-interactive:is(:hover, :focus-visible, [aria-selected='true']) {
+.search-suggestions
+  .glass-interactive:is(:hover, :focus-visible, [aria-selected='true']) {
   background: var(--theme-hover);
 }
 .search-suggestions [aria-selected='true'] {
   box-shadow: inset 3px 0 var(--theme-focus);
 }
 @media (max-height: 540px) {
-  body:has(.search-suggestions) :is(.desktop-dock, .desktop-corner-actions, .home-nav-hint) {
+  body:has(.search-suggestions)
+    :is(.desktop-dock, .desktop-corner-actions, .home-nav-hint) {
     visibility: hidden;
     pointer-events: none;
   }
-  .search-suggestions .search-feedback { display: none; }
+  .search-suggestions .search-feedback {
+    display: none;
+  }
 }
 @media (max-width: 620px) {
-  .search-suggestions li, .translation-option { font-size: 14px; gap: 10px; }
+  .search-suggestions li,
+  .translation-option {
+    font-size: 14px;
+    gap: 10px;
+  }
 }
 .translation-option {
   display: flex;
@@ -532,9 +570,6 @@ input:is(
 select,
 .select-trigger,
 .select-options [role='option'],
-.dialog-menu button,
-.account-panel button,
-.setting-row button,
 .workspace-button,
 .base-dialog
   :is(
@@ -542,7 +577,7 @@ select,
     .page-editor-actions button,
     .library-form-actions button,
     .title-input-row > button
-  ) {
+  ):not([data-glass-host], [data-glass-host] button) {
   box-sizing: border-box;
   height: var(--control-height);
 }
@@ -558,11 +593,11 @@ select,
 html.mouse-sorting,
 html.mouse-sorting *,
 html:not(.mouse-sorting):has(
-  .drag-landing-preview,
-  .ui-draggable-dragging,
-  .grid-selection-dragging,
-  .desktop-transfer-preview
-),
+    .drag-landing-preview,
+    .ui-draggable-dragging,
+    .grid-selection-dragging,
+    .desktop-transfer-preview
+  ),
 html:not(.mouse-sorting):has(
     .drag-landing-preview,
     .ui-draggable-dragging,
@@ -574,8 +609,13 @@ html:not(.mouse-sorting):has(
 }
 
 html[data-fallback-theme='dark'] {
-  .dialog-close img { filter: invert(1); }
-  .desktop-dock { background: rgb(30 30 34 / 52%); }
-  .desktop-library-backdrop { background: rgb(0 0 0 / 24%); }
-  .workspace-board .side-menu-choice[aria-pressed='true'] .side-menu-letter { fill: #222; }
+  .desktop-dock {
+    background: rgb(30 30 34 / 52%);
+  }
+  .desktop-library-backdrop {
+    background: rgb(0 0 0 / 24%);
+  }
+  .workspace-board .side-menu-choice[aria-pressed='true'] .side-menu-letter {
+    fill: #222;
+  }
 }

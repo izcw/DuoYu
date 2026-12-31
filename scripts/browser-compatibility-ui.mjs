@@ -21,26 +21,41 @@ async function checkBackupKeyboard(page, signedIn = false) {
     }
     await expect(locator).toBeFocused();
   };
-  await tabTo(parent.getByRole('button', { name: '备份与恢复', exact: true }));
-  await page.keyboard.press('Enter');
+  await tabTo(parent.getByRole('radio', { name: '账号与同步', exact: true }));
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(
+    parent.getByRole('radio', { name: '备份与恢复', exact: true }),
+  ).toHaveAttribute('aria-checked', 'true');
   const opener = parent.getByRole('button', { name: '导入备份', exact: true });
   await tabTo(opener);
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: signedIn ? '导入JSON文件' : '登录后编辑', exact: true });
+  const dialog = page.getByRole('dialog', {
+    name: signedIn ? '导入JSON文件' : '登录后编辑',
+    exact: true,
+  });
   if (signedIn) {
     const close = dialog.getByRole('button', { name: '关闭', exact: true });
     await expect(close).toBeFocused();
     await page.keyboard.press('Shift+Tab');
-    await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+    await expect(
+      dialog.getByRole('button', { name: '取消', exact: true }),
+    ).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(close).toBeFocused();
-    const option = dialog.getByRole('checkbox', { name: '同时导入设置和自定义壁纸' });
+    const option = dialog.getByRole('checkbox', {
+      name: '同时导入设置和自定义壁纸',
+    });
     await tabTo(option);
     await page.keyboard.press('Space');
     await expect(option).toBeChecked();
-    await expect(dialog.getByRole('button', { name: '导入数据', exact: true })).toBeDisabled();
+    await expect(
+      dialog.getByRole('button', { name: '导入数据', exact: true }),
+    ).toBeDisabled();
   } else {
-    await expect(dialog.getByRole('button', { name: '继续浏览' })).toBeFocused();
+    await expect(
+      dialog.getByRole('button', { name: '继续浏览' }),
+    ).toBeFocused();
   }
   const bounds = await dialog.boundingBox(),
     viewport = page.viewportSize();
@@ -108,9 +123,12 @@ for (const channel of ['msedge', 'chrome']) {
       await expect(clock).not.toHaveText(await clock.innerText());
       await expect(page.locator('.clock-lunar')).toHaveText(/^农历.+/);
       await page.locator('#search-input').fill('compatibility');
-      await expect(page.getByRole('listbox', { name: 'Bing 搜索建议' }).getByRole('option').first()).toContainText(
-        'compatibility',
-      );
+      await expect(
+        page
+          .getByRole('listbox', { name: 'Bing 搜索建议' })
+          .getByRole('option')
+          .first(),
+      ).toContainText('compatibility');
       await expect
         .poll(() =>
           page.evaluate(

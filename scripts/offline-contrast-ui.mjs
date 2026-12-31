@@ -1,17 +1,16 @@
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 await mkdir('work', { recursive: true });
 const ext = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/offline-contrast-')),
   {
-    channel: 'msedge',
     headless: true,
     colorScheme: 'light',
     viewport: { width: 1440, height: 900 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`],
+    extension: ext,
   },
 );
 try {

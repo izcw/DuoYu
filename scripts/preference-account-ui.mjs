@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 
 const extension = path.resolve(
   process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
@@ -10,8 +11,12 @@ const extension = path.resolve(
 const dir = await mkdtemp(path.resolve('work/preference-account-'));
 const results = [];
 const issuer = 'https://fixture.invalid';
-const key = sub => createHash('sha256').update(issuer + '\0' + sub).digest('hex');
-const alice = key('alice'), bob = key('bob');
+const key = (sub) =>
+  createHash('sha256')
+    .update(issuer + '\0' + sub)
+    .digest('hex');
+const alice = key('alice'),
+  bob = key('bob');
 async function storedGlass(page, owner) {
   return page.evaluate(async (owner) => {
     const result = (request) =>
@@ -20,7 +25,9 @@ async function storedGlass(page, owner) {
         request.onerror = () => reject(request.error);
       });
     const db = await result(
-      indexedDB.open(owner ? 'duoyu-account-' + owner : 'duoyu-guest-template-v1'),
+      indexedDB.open(
+        owner ? 'duoyu-account-' + owner : 'duoyu-guest-template-v1',
+      ),
     );
     try {
       const row = await result(
@@ -35,18 +42,10 @@ async function storedGlass(page, owner) {
     }
   }, owner);
 }
-const context = await chromium.launchPersistentContext(
-  path.join(dir, 'profile'),
-  {
-    channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
-    headless: true,
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-    ],
-  },
-);
+const context = await launchExtension(path.join(dir, 'profile'), {
+  headless: true,
+  extension,
+});
 try {
   await context.route(/^https?:/, (route) => route.abort());
   const worker =
@@ -62,20 +61,29 @@ try {
   ]) {
     const page = await context.newPage();
     // Establish the page identity before simulating another tab's marker write.
-    await page.addInitScript(({owner, issuer}) => {
-      localStorage.clear();
-      localStorage.setItem('duoyu-sync-account', owner);
-      const original = chrome.runtime.sendMessage.bind(chrome.runtime);
-      chrome.runtime.sendMessage = (message) =>
-        message.type === 'duoyu-auth' && message.action === 'status'
-          ? Promise.resolve({ view: { account: owner ? { issuer, sub: 'alice', name: 'Alice' } : null } })
-          : message.action === 'sync' ? Promise.resolve({ status: 503, error: 'Offline UI fixture' }) : original(message);
-    }, { owner, issuer });
+    await page.addInitScript(
+      ({ owner, issuer }) => {
+        localStorage.clear();
+        localStorage.setItem('duoyu-sync-account', owner);
+        const original = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = (message) =>
+          message.type === 'duoyu-auth' && message.action === 'status'
+            ? Promise.resolve({
+                view: {
+                  account: owner
+                    ? { issuer, sub: 'alice', name: 'Alice' }
+                    : null,
+                },
+              })
+            : message.action === 'sync'
+              ? Promise.resolve({ status: 503, error: 'Offline UI fixture' })
+              : original(message);
+      },
+      { owner, issuer },
+    );
     await page.goto(origin + '/newtab.html');
-    await page
-      .locator('.account-entry')
-      .click();
-    await page.getByRole('button', { name: '常规设置', exact: true }).click();
+    await page.locator('.account-entry').click();
+    await page.getByRole('radio', { name: '常规设置', exact: true }).click();
     const previousGlass = await storedGlass(page, owner);
     await page.evaluate(() =>
       chrome.storage.local.set({ glassMode: 'natural' }),

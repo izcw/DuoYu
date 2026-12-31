@@ -208,6 +208,12 @@ try {
     '/review/sync',
     '-e',
     'DUOYU_RESTORE_TEST_DATABASE_URL=' + dsn,
+    // The HTTP sync suite has its own fixed local test DB and takes the
+    // disposable role separately from the restore suite's connection URL.
+    '-e',
+    'PGUSER=' + new URL(dsn).username,
+    '-e',
+    'PGPASSWORD=' + new URL(dsn).password,
     'node:24-bookworm-slim',
     'npm',
     'test',

@@ -1,0 +1,13 @@
+.catalog-confirm {
+  padding: 18px;
+  margin-bottom: 20px;
+  border-radius: 12px;
+  background: #ffffff24;
+}
+.catalog-confirm button {
+  margin-right: 12px;
+  padding: 8px 16px;
+}
+.cloud-catalog p {
+  line-height: 1.7;
+}

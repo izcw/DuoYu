@@ -1,3 +1,4 @@
+import type { Account } from '../../features/auth/config';
 import type { Dexie } from 'dexie';
 
 export const ACCOUNT_STORAGE_KEY = 'duoyu-sync-account';
@@ -30,8 +31,12 @@ export function guardAccountWrites(db: Dexie) {
               req.trans.abort();
               throw Error('账号已切换，请在当前账号重新操作');
             }
-            if (guestMode && !['syncMeta','syncAssets'].includes(name) &&
-                !(req.trans as IDBTransaction & {guestTemplate?: boolean}).guestTemplate) {
+            if (
+              guestMode &&
+              !['syncMeta', 'syncAssets'].includes(name) &&
+              !(req.trans as IDBTransaction & { guestTemplate?: boolean })
+                .guestTemplate
+            ) {
               req.trans.abort();
               throw Error('请先登录，再编辑桌面');
             }
@@ -43,7 +48,9 @@ export function guardAccountWrites(db: Dexie) {
   });
 }
 export function scopedKey(key: string) {
-  return pageAccountKey ? `account:${pageAccountKey}:${key}` : 'guest-template:' + key;
+  return pageAccountKey
+    ? `account:${pageAccountKey}:${key}`
+    : 'guest-template:' + key;
 }
 export const accountStorage = {
   getItem(key: string) {
@@ -67,3 +74,13 @@ export const accountStorage = {
     );
   },
 };
+
+export async function accountKey(a: Account) {
+  const bytes = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(a.issuer + '\0' + a.sub),
+  );
+  return [...new Uint8Array(bytes)]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}

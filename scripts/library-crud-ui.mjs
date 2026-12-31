@@ -1,18 +1,17 @@
 import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { openGridMenu } from './ui-helpers.mjs';
 await mkdir('work', { recursive: true });
 const ext = path.resolve('.output/chrome-mv3');
-const c = await chromium.launchPersistentContext(
+const c = await launchExtension(
   await mkdtemp(path.resolve('work/crud-audit-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`],
+    extension: ext,
   },
 );
 c.setDefaultTimeout(12000);
@@ -105,6 +104,29 @@ try {
   await expect(saved).toHaveAttribute('gs-h', '2');
   await saved.click({ button: 'right' });
   await p.getByRole('button', { name: '删除', exact: true }).click();
+  const prompt = p.getByRole('dialog', { name: '确认删除', exact: true });
+  await expect(prompt.getByRole('button', { name: '取消' })).toBeFocused();
+  await expect(prompt).toHaveAccessibleDescription(/审计已修改/);
+  await expect(prompt.locator('button[data-glass-host]')).toHaveCount(2);
+  await p.keyboard.press('Enter');
+  await expect(prompt).toHaveCount(0);
+  await expect(saved).toBeVisible();
+  await saved.click({ button: 'right' });
+  await p.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(prompt.getByRole('button', { name: '取消' })).toBeFocused();
+  await p.keyboard.press('Escape');
+  await expect(prompt).toHaveCount(0);
+  await saved.click({ button: 'right' });
+  await p.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(prompt).toBeVisible();
+  await p.mouse.move(80, 80);
+  await p.screenshot({
+    path:
+      'work/visual-parity/dialogs-' +
+      (process.env.TEST_RENDERER || 'default') +
+      '/library.png',
+    animations: 'disabled',
+  });
   await p.getByRole('button', { name: '确认删除', exact: true }).click();
   await expect(saved).toHaveCount(0);
   await p.reload();
@@ -132,21 +154,27 @@ try {
   await p.getByRole('button', { name: '确认删除', exact: true }).click();
   await expect(persistedFolder).toHaveCount(0);
   await openGridMenu(p, grid);
-  await p.getByRole('menuitem', { name: '添加网址', exact:true }).click();
-  await p.getByLabel('收藏名称',{exact:true}).fill('旧账号提交');
-  await p.getByLabel('收藏网址',{exact:true}).fill('https://example.com/stale');
+  await p.getByRole('menuitem', { name: '添加网址', exact: true }).click();
+  await p.getByLabel('收藏名称', { exact: true }).fill('旧账号提交');
+  await p
+    .getByLabel('收藏网址', { exact: true })
+    .fill('https://example.com/stale');
   try {
-    await p.getByLabel('编辑收藏',{exact:true}).evaluate(form => {
-      localStorage.setItem('duoyu-sync-account','a'.repeat(64));
+    await p.getByLabel('编辑收藏', { exact: true }).evaluate((form) => {
+      localStorage.setItem('duoyu-sync-account', 'a'.repeat(64));
       form.requestSubmit();
     });
-    await expect(p.getByRole('alert').filter({hasText:'账号已切换'}).first()).toBeVisible();
+    await expect(
+      p.getByRole('alert').filter({ hasText: '账号已切换' }).first(),
+    ).toBeVisible();
   } finally {
     await p.evaluate(() => localStorage.removeItem('duoyu-sync-account'));
   }
   await p.reload();
   await expect(grid).toBeVisible();
-  await expect(p.getByRole('button',{name:'打开收藏 旧账号提交',exact:true})).toHaveCount(0);
+  await expect(
+    p.getByRole('button', { name: '打开收藏 旧账号提交', exact: true }),
+  ).toHaveCount(0);
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(
     'PASS real UI add, edit URL/name, reload persistence, resize persistence, delete and reload',

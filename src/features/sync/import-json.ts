@@ -2,13 +2,18 @@ import {
   DESKTOP_GRID_COLUMNS,
   LIBRARY_GRID_ROWS,
 } from '../library/grid-config';
+import { decodeBase64 } from '../../shared/base64';
+import { normalizeSize, sizeLimits } from '../library/grid-layout';
+import { portableSettings, MAX_BACKUP_BYTES } from './portable-settings';
+import { projectPreferences } from './client';
+import { switchDesktop } from '../wallpaper/desktops';
 import { cleanMemoHtml } from '../memo/markup';
 import { collectionColor } from '../../shared/collection-colors';
 import {
   database,
   isCurrentDatabaseAccount,
 } from '../../shared/storage/database';
-import { activeAccountKey } from '../../shared/storage/account';
+import { activeAccountKey, scopedKey } from '../../shared/storage/account';
 import {
   prepareAsset,
   storePreparedAsset,
@@ -17,12 +22,21 @@ import {
   type PreparedAsset,
 } from './assets';
 import { rowChanges, type Row } from './model';
+import {
+  partitionImport,
+  finalizeImportQueue,
+  batchMessage,
+} from './import-batches';
 export interface ImportPlan {
+  allowBatches: boolean;
+  batches: number;
   account: string;
   tables: Record<string, Row[]>;
   assets: PreparedAsset[];
   digest: string;
+  alternateDigest: string;
   counts: Record<string, number>;
+  display: Record<string, string>;
 }
 const object = (v: any) => v && typeof v === 'object' && !Array.isArray(v);
 function safeTree(v: any, depth = 0) {
@@ -71,11 +85,14 @@ function url(v: any) {
 function image(data: string) {
   if (!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(data))
     throw Error('备份图片格式不支持');
-  const [header, body] = data.split(',');
+  const separator = data.indexOf(',');
+  const header = data.slice(0, separator);
+  const body = data.slice(separator + 1);
   try {
-    const bytes = Uint8Array.from(atob(body!), (c) => c.charCodeAt(0));
+    if (body.length > 4 * Math.ceil((20 * 1024 * 1024) / 3)) throw Error();
+    const bytes = decodeBase64(body);
     if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw Error();
-    return new Blob([bytes], { type: header!.slice(5).split(';')[0] });
+    return new Blob([bytes], { type: header.slice(5).split(';')[0] });
   } catch {
     throw Error('备份图片无效或超过20MB');
   }
@@ -86,6 +103,28 @@ function requireImportTarget(account: string) {
     throw Error('账号已切换，请在当前账号重新预览备份');
 }
 type ImportGrid = { id: string; occupied: Set<number> };
+function placeAt(item: Row, grid: ImportGrid, x: number, y: number) {
+  const { width, height } = item;
+  if (
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    x < 0 ||
+    y < 0 ||
+    x + width > DESKTOP_GRID_COLUMNS ||
+    y + height > LIBRARY_GRID_ROWS
+  )
+    return false;
+  for (let dy = 0; dy < height; dy++)
+    for (let dx = 0; dx < width; dx++)
+      if (grid.occupied.has((y + dy) * DESKTOP_GRID_COLUMNS + x + dx))
+        return false;
+  Object.assign(item, { pageId: grid.id, gridX: x, gridY: y });
+  for (let dy = 0; dy < height; dy++)
+    for (let dx = 0; dx < width; dx++)
+      grid.occupied.add((y + dy) * DESKTOP_GRID_COLUMNS + x + dx);
+  return true;
+}
+
 function placeOnPage(item: Row, grid: ImportGrid) {
   const { width, height } = item;
   if (
@@ -93,31 +132,63 @@ function placeOnPage(item: Row, grid: ImportGrid) {
     width * height
   )
     return false;
-  for (let y = 0; y <= LIBRARY_GRID_ROWS - height; y++) {
-    candidate: for (let x = 0; x <= DESKTOP_GRID_COLUMNS - width; x++) {
-      for (let dy = 0; dy < height; dy++)
-        for (let dx = 0; dx < width; dx++) {
-          if (grid.occupied.has((y + dy) * DESKTOP_GRID_COLUMNS + x + dx))
-            continue candidate;
-        }
-      item.pageId = grid.id;
-      item.gridX = x;
-      item.gridY = y;
-      for (let dy = 0; dy < height; dy++)
-        for (let dx = 0; dx < width; dx++)
-          grid.occupied.add((y + dy) * DESKTOP_GRID_COLUMNS + x + dx);
-      return true;
-    }
-  }
+  for (let y = 0; y <= LIBRARY_GRID_ROWS - height; y++)
+    for (let x = 0; x <= DESKTOP_GRID_COLUMNS - width; x++)
+      if (placeAt(item, grid, x, y)) return true;
   return false;
 }
+
+function importedShortcuts(input: unknown) {
+  const groups = array(input);
+  ids(groups);
+  return groups
+    .filter((group) => ['wallpaper', 'engines'].includes(group.id))
+    .map((group) => {
+      const items = array(group.items);
+      ids(items);
+      return {
+        id: group.id,
+        items: items.map((item) => ({
+          id: item.id,
+          name: text(item.name, 200),
+          icon: text(item.icon, 4 * 1024 * 1024),
+          ...(item.url ? { url: url(item.url) } : {}),
+        })),
+      };
+    });
+}
+
+// v1 included the settings toggle in the receipt. Check both old keys so
+// an extension upgrade or changing import options cannot bypass deduplication.
+// Reuse the UTF-8 buffer and hash sequentially for backups near the size cap.
+async function importDigests(content: string) {
+  const encoder = new TextEncoder();
+  const bytes = encoder.encode(content + '\0false');
+  const hash = async (input: Uint8Array<ArrayBuffer>) =>
+    [...new Uint8Array(await crypto.subtle.digest('SHA-256', input))]
+      .map((x) => x.toString(16).padStart(2, '0'))
+      .join('');
+  const digest = await hash(bytes);
+  bytes.set(encoder.encode('true'), bytes.length - 5);
+  const alternateDigest = await hash(bytes.subarray(0, -1));
+  return { digest, alternateDigest };
+}
+
 export async function planJsonImport(
   content: string,
   includeSettings = false,
   account = activeAccountKey(),
+  allowBatches = false,
 ): Promise<ImportPlan> {
   requireImportTarget(account);
-  if (content.length > 50 * 1024 * 1024) throw Error('JSON文件不能超过50MB');
+  // A UTF-16 code unit can contribute up to three UTF-8 bytes. Avoid an
+  // extra copy for small files; never accept an oversized multi-byte file.
+  if (
+    content.length > MAX_BACKUP_BYTES ||
+    (content.length > MAX_BACKUP_BYTES / 3 &&
+      new Blob([content]).size > MAX_BACKUP_BYTES)
+  )
+    throw Error('JSON文件不能超过50MB');
   let source;
   try {
     source = JSON.parse(content);
@@ -132,6 +203,7 @@ export async function planJsonImport(
     !object(source.tables)
   )
     throw Error('请选择多鱼导出的JSON备份文件');
+  let display: Record<string, string> = {};
   const raw = source.tables,
     tables: Record<string, Row[]> = {
       libraryPages: [],
@@ -159,6 +231,7 @@ export async function planJsonImport(
       order: finite(p.order, tables.libraryPages!.length),
     });
   function importedPage(old: string) {
+    if (includeSettings && old === '__dock') return '__dock';
     let id = pageIds.get(old);
     if (!id) {
       id = crypto.randomUUID();
@@ -176,6 +249,7 @@ export async function planJsonImport(
     }
     return id;
   }
+  const dock = new Map<string, string>();
   const sourceKinds = new Map(items.map((item) => [item.id, item.kind]));
   for (const original of items) {
     if (!['link', 'folder', 'widget'].includes(original.kind))
@@ -197,18 +271,41 @@ export async function planJsonImport(
       icon: text(original.icon, 4 * 1024 * 1024),
       order: finite(original.order, tables.libraryItems!.length),
       updatedAt: Date.now(),
-      width: Math.max(
-        1,
-        Math.min(
-          DESKTOP_GRID_COLUMNS,
-          Math.floor(finite(original.width, original.kind === 'link' ? 1 : 3)),
-        ),
-      ),
-      height: Math.max(
-        1,
-        Math.min(LIBRARY_GRID_ROWS, Math.floor(finite(original.height, 1))),
-      ),
     };
+    if (original.widgetSize && object(original.widgetSize)) {
+      const limits = sizeLimits(original.kind, original.widgetSize);
+      limits.maxHeight = Math.min(limits.maxHeight, LIBRARY_GRID_ROWS);
+      limits.minHeight = Math.min(limits.minHeight, limits.maxHeight);
+      const bounded = (value: unknown, min: number, max: number) =>
+        Math.max(min, Math.min(max, Math.round(finite(value, min))));
+      value.widgetSize = {
+        ...limits,
+        width: bounded(
+          original.widgetSize.width,
+          limits.minWidth,
+          limits.maxWidth,
+        ),
+        height: bounded(
+          original.widgetSize.height,
+          limits.minHeight,
+          limits.maxHeight,
+        ),
+      };
+    }
+    const size = normalizeSize(
+      finite(original.width, original.kind === 'link' ? 1 : 3),
+      finite(original.height, 1),
+      original.kind,
+      value.widgetSize,
+    );
+    value.width = size.width;
+    value.height = Math.min(LIBRARY_GRID_ROWS, size.height);
+    if (value.pageId === '__dock') {
+      if (!value.parent) dock.set(original.id, value.id);
+    } else if (!value.parent) {
+      value.gridX = finite(original.gridX, -1);
+      value.gridY = finite(original.gridY, -1);
+    }
     if (original.kind === 'widget') {
       if (!['calendar', 'weather', 'note'].includes(original.widget))
         throw Error('备份组件类型不支持');
@@ -221,14 +318,21 @@ export async function planJsonImport(
   // cloud items untouched. Overflow creates another imported page.
   const gridsBySource = new Map<string, ImportGrid[]>();
   const importedItems = tables.libraryItems!;
+  // Reserve valid cells before packing legacy or colliding positions, even
+  // when an unpositioned item appeared first in IndexedDB key order.
+  const unplaced = [];
   for (const item of importedItems) {
-    if (item.parent) continue;
+    if (item.parent || item.pageId === '__dock') continue;
     const sourcePage = item.pageId;
     let grids = gridsBySource.get(sourcePage);
     if (!grids) {
       grids = [{ id: sourcePage, occupied: new Set() }];
       gridsBySource.set(sourcePage, grids);
     }
+    if (!placeAt(item, grids[0]!, item.gridX, item.gridY)) unplaced.push(item);
+  }
+  for (const item of unplaced) {
+    const grids = gridsBySource.get(item.pageId)!;
     if (grids.some((grid) => placeOnPage(item, grid))) continue;
     const next = { id: crypto.randomUUID(), occupied: new Set<number>() };
     tables.libraryPages!.push({
@@ -297,30 +401,16 @@ export async function planJsonImport(
     assets.push(asset);
   }
   if (includeSettings) {
-    for (const r of array(raw.preferences)) {
-      if (
-        object(r) &&
-        ([
-          'glassMode',
-          'searchEngine',
-          'dockOrder',
-          'wallpaperResumeDesktop',
-          'wallpaperMode',
-          'wallpaperSelection',
-          'savedWallpaper:store',
-          'savedWallpaper:upload',
-        ].includes(r.id) ||
-          String(r.id).startsWith('layout:') ||
-          String(r.id).startsWith('wallpaperDesktop:'))
-      )
-        tables.preferences!.push({ id: r.id, value: r.value });
-    }
-    for (const key of ['glassMode', 'searchEngine'])
-      if (
-        source.storage?.[key] !== undefined &&
-        !tables.preferences!.some((p) => p.id === key)
-      )
-        tables.preferences!.push({ id: key, value: source.storage[key] });
+    tables.shortcuts = importedShortcuts(raw.shortcuts);
+    const settings = portableSettings(
+      array(raw.preferences),
+      object(source.storage) ? source.storage : {},
+      object(source.preferences) ? source.preferences : {},
+      pageIds,
+      dock,
+    );
+    tables.preferences = settings.rows;
+    display = settings.local;
     for (const w of array(raw.wallpapers)) {
       if (w.id !== 'daily' || !String(w.sourceUrl).startsWith('local:'))
         continue;
@@ -333,15 +423,23 @@ export async function planJsonImport(
           id: 'daily',
           sourceUrl: w.sourceUrl,
           blob,
-          contentHash: w.contentHash,
+          contentHash: (await prepareAsset(blob)).id,
+          ...(typeof w.selection === 'string'
+            ? { selection: w.selection }
+            : {}),
           savedAt: Date.now(),
         });
-        tables.preferences!.push({ id: 'wallpaperMode', value: 'custom' });
+        if (!tables.preferences.some((p) => p.id === 'wallpaperMode'))
+          tables.preferences.push({ id: 'wallpaperMode', value: 'custom' });
       }
     }
   }
-  const known = new Set(assets.map((asset) => ASSET_PREFIX + asset.id));
-  for (const ref of collectAssets(tables))
+  const required = new Set(collectAssets(tables));
+  const included = assets.filter((asset) =>
+    required.has(ASSET_PREFIX + asset.id),
+  );
+  const known = new Set(included.map((asset) => ASSET_PREFIX + asset.id));
+  for (const ref of required)
     if (
       !known.has(ref) &&
       !(await database.syncAssets.get(ref.slice(ASSET_PREFIX.length)))
@@ -350,27 +448,44 @@ export async function planJsonImport(
   const importedMemoPages = array(raw.memoPages);
   const memoPageIds = ids(importedMemoPages);
   tables.memoPages = importedMemoPages.map((page, index) => ({
-    id: memoPageIds.get(page.id)!, name: text(page.name, 30).trim() || '便签',
-    icon: text(page.icon, 80, 'Notes'), order: finite(page.order, index),
+    id: memoPageIds.get(page.id)!,
+    name: text(page.name, 30).trim() || '便签',
+    icon: text(page.icon, 80, 'Notes'),
+    order: finite(page.order, index),
   }));
   const importedMemos = array(raw.memos);
   const memoIds = ids(importedMemos);
-  tables.memos = importedMemos.map(note => {
+  tables.memos = importedMemos.map((note) => {
     const date = (value: unknown) =>
       typeof value === 'number' && Number.isFinite(new Date(value).getTime());
-    if (typeof note.title !== 'string' || typeof note.body !== 'string' ||
-        !date(note.createdAt) || !date(note.updatedAt) ||
-        (note.archivedAt !== null && !date(note.archivedAt)))
+    if (
+      typeof note.title !== 'string' ||
+      typeof note.body !== 'string' ||
+      !date(note.createdAt) ||
+      !date(note.updatedAt) ||
+      (note.archivedAt !== null && !date(note.archivedAt))
+    )
       throw Error('备份中的便签格式不正确');
     return {
-      id: memoIds.get(note.id)!, title: note.title, body: note.body,
+      id: memoIds.get(note.id)!,
+      title: note.title,
+      body: note.body,
       pageId: memoPageIds.get(note.pageId) || 'wall',
-      ...(typeof note.html === 'string' ? { html: cleanMemoHtml(note.html) } : {}),
-      color: ['sand', 'rose', 'sage', 'sky', 'lilac'].includes(note.color) ? note.color : 'sand',
-      x: finite(note.x), y: finite(note.y),
-      width: Math.max(180, finite(note.width, 264)), height: Math.max(140, finite(note.height, 212)),
-      layer: finite(note.layer), archiveOrder: finite(note.archiveOrder),
-      createdAt: note.createdAt, updatedAt: note.updatedAt, archivedAt: note.archivedAt,
+      ...(typeof note.html === 'string'
+        ? { html: cleanMemoHtml(note.html) }
+        : {}),
+      color: ['sand', 'rose', 'sage', 'sky', 'lilac'].includes(note.color)
+        ? note.color
+        : 'sand',
+      x: finite(note.x),
+      y: finite(note.y),
+      width: Math.max(180, finite(note.width, 264)),
+      height: Math.max(140, finite(note.height, 212)),
+      layer: finite(note.layer),
+      archiveOrder: finite(note.archiveOrder),
+      createdAt: note.createdAt,
+      updatedAt: note.updatedAt,
+      archivedAt: note.archivedAt,
     };
   });
   const changes = rowChanges(
@@ -383,53 +498,87 @@ export async function planJsonImport(
       ),
     ),
   );
-  if (changes.length > 2000) throw Error('单次导入最多2000条，请拆分备份文件');
-  const digest = [
-    ...new Uint8Array(
-      await crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode(content + '\0' + includeSettings),
-      ),
-    ),
-  ]
-    .map((x) => x.toString(16).padStart(2, '0'))
-    .join('');
+  if (changes.length > 10000)
+    throw Error('备份超过账号的 10000 条数据上限，请拆分文件。');
+  const batches = partitionImport(changes).length;
+  if (batches > 1 && !allowBatches) {
+    const error = Error(batchMessage);
+    error.name = 'ImportBatchRequired';
+    throw error;
+  }
+  const digests = await importDigests(content);
   requireImportTarget(account);
   return {
     account,
+    allowBatches,
+    batches,
     tables,
-    assets,
-    digest,
+    assets: included,
+    display,
+    ...digests,
     counts: {
       页面: tables.libraryPages!.length,
       图标与组件: tables.libraryItems!.length,
       空间: tables.workspaceSpaces!.length,
       集合: tables.tabCollections!.length,
       标签: groups.reduce((n, g) => n + (g.tabs?.length || 0), 0),
-      ...(importedMemoPages.length ? { 便签菜单: importedMemoPages.length } : {}),
+      ...(importedMemoPages.length
+        ? { 便签菜单: importedMemoPages.length }
+        : {}),
       ...(importedMemos.length ? { 便签: importedMemos.length } : {}),
-      图片: assets.length,
+      ...(includeSettings
+        ? {
+            设置: tables.preferences!.length + Object.keys(display).length,
+            快捷项: tables.shortcuts!.reduce(
+              (sum, group) => sum + group.items.length,
+              0,
+            ),
+          }
+        : {}),
+      图片: included.length + tables.wallpapers!.length,
     },
   };
 }
-export async function commitJsonImport(plan: ImportPlan) {
+export async function commitJsonImport(
+  plan: ImportPlan,
+  confirmedReceipt?: string,
+) {
   if (!activeAccountKey()) throw Error('请先登录再导入账号数据');
   requireImportTarget(plan.account);
   try {
-    await database.transaction('rw', database.tables, async () => {
-      const key = 'import:' + plan.digest;
-      if (await database.syncMeta.get(key)) throw Error('这个文件已经导入过了');
+    await database.transaction('rw', database.tables, async (transaction) => {
+      const keys = [plan.digest, plan.alternateDigest].map(
+        (hash) => 'import:' + hash,
+      );
+      const previous = await database.syncMeta.bulkGet(keys);
+      // Compare inside the same transaction that writes the data. If two tabs
+      // confirm the same warning, only the first confirmation is still current.
+      if (previous.some(Boolean)) {
+        const receipt = JSON.stringify(previous);
+        if (receipt !== confirmedReceipt)
+          throw Object.assign(
+            Error('这个文件已经导入过了。再次导入会重复添加已有内容。'),
+            {
+              name: 'DuplicateImport',
+              receipt,
+            },
+          );
+      }
       for (const asset of plan.assets) await storePreparedAsset(asset);
       for (const [table, rows] of Object.entries(plan.tables)) {
         if (!rows.length) continue;
-        if (table === 'memoPages') {
-          const last = await database.memoPages.orderBy('order').last();
+        if (['memoPages', 'libraryPages', 'workspaceSpaces'].includes(table)) {
+          const last = await database.table(table).orderBy('order').last();
           const start = (last?.order ?? -1) + 1;
           const pages = [...rows].sort((a, b) => a.order - b.order);
-          await database.table(table).bulkPut(pages.map((page, i) => ({ ...page, order: start + i })));
+          await database
+            .table(table)
+            .bulkPut(pages.map((page, i) => ({ ...page, order: start + i })));
         } else await database.table(table).bulkPut(rows);
       }
-      await database.syncMeta.put({ id: key, value: Date.now() });
+      await finalizeImportQueue(transaction.idbtrans!, plan.allowBatches);
+      const value = crypto.randomUUID();
+      await database.syncMeta.bulkPut(keys.map((id) => ({ id, value })));
       requireImportTarget(plan.account);
     });
   } catch (error) {
@@ -442,5 +591,33 @@ export async function commitJsonImport(plan: ImportPlan) {
         throw Error('导入中断，数据未保存，请重试', { cause: error });
     }
     throw error;
+  }
+  // Device display state is a projection, never part of the cloud operation.
+  // Report a projection error separately so a committed import isn't retried.
+  if (
+    plan.tables.preferences?.length ||
+    plan.tables.shortcuts?.length ||
+    Object.keys(plan.display).length
+  ) {
+    try {
+      requireImportTarget(plan.account);
+      for (const [key, value] of Object.entries(plan.display)) {
+        if (key === 'duoyu-theme') {
+          localStorage.setItem(key, value);
+          window.dispatchEvent(new Event('duoyu-theme-change'));
+        } else if (key === 'duoyu-device-desktop') switchDesktop(value);
+        else localStorage.setItem(scopedKey(key), value);
+      }
+      await projectPreferences();
+      if (
+        plan.tables.preferences?.some(
+          (p) =>
+            p.id.startsWith('wallpaper') || p.id.startsWith('savedWallpaper:'),
+        )
+      )
+        window.dispatchEvent(new Event('duoyu-wallpaper-change'));
+    } catch {
+      return '数据已导入，当前设备未能应用全部显示设置，请重新打开新标签页。';
+    }
   }
 }

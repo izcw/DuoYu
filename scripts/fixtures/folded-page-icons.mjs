@@ -17,7 +17,9 @@ export async function verifyPageIcons(page) {
     const selected = picker.locator('button[aria-pressed="true"]');
     await expect(selected).toHaveCSS('color', 'rgb(0, 0, 0)');
     assert.ok(
-      await selected.evaluate((el) => el.offsetWidth > 0 && el.offsetWidth === el.offsetHeight),
+      await selected.evaluate(
+        (el) => el.offsetWidth > 0 && el.offsetWidth === el.offsetHeight,
+      ),
       'The selected icon should have a square hit area',
     );
     await expect(picker.getByRole('searchbox')).toHaveCount(0);

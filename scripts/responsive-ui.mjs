@@ -1,31 +1,18 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 
 const extension = path.resolve('.output/chrome-mv3');
-const channel = process.env.TEST_BROWSER_CHANNEL || 'msedge';
-const context = await chromium.launchPersistentContext('', {
-  channel,
+const context = await launchExtension('', {
   headless: true,
   viewport: { width: 1536, height: 729 },
   reducedMotion: 'no-preference',
   colorScheme: 'light',
-  ignoreDefaultArgs: ['--disable-extensions'],
-  args:
-    channel === 'chrome'
-      ? ['--enable-unsafe-extension-debugging']
-      : [
-          '--load-extension=' + extension,
-          '--disable-extensions-except=' + extension,
-        ],
+  extension,
 });
 try {
-  if (channel === 'chrome') {
-    const cdp = await context.browser().newBrowserCDPSession();
-    await cdp.send('Extensions.loadUnpacked', { path: extension });
-    await cdp.detach();
-  }
   context.setDefaultTimeout(12000);
   let requests = 0;
   await context.route('https://**/*', (route) => {
@@ -325,7 +312,7 @@ try {
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings).toBeVisible();
   for (const name of ['常规设置', '备份与恢复', '账号与同步']) {
-    await settings.getByRole('button', { name, exact: true }).click();
+    await settings.getByRole('radio', { name, exact: true }).click();
     assert.ok(
       await settings.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
     );

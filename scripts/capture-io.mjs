@@ -16,7 +16,10 @@ const module = ts.transpileModule(
     },
   },
 ).outputText;
-const browser = await chromium.launch({ channel: 'msedge', headless: true });
+const browser = await chromium.launch({
+  channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
+  headless: true,
+});
 try {
   const page = await browser.newPage();
   await page.route('http://127.0.0.1/capture-test', (r) =>

@@ -1,10 +1,13 @@
+import { decodeBase64, encodeBase64 } from '../../shared/base64';
 import type { Change, Row } from './model';
 import { guestMode } from '../../shared/storage/account';
 import { database } from '../../shared/storage/database';
 export const ASSET_PREFIX = 'duoyu-asset:';
 const imageSignatures = new Map([
-  ['image/png', '\x89PNG\r\n\x1a\n'], ['image/jpeg', '\xff\xd8'],
-  ['image/webp', 'RIFF'], ['image/gif', 'GIF'],
+  ['image/png', '\x89PNG\r\n\x1a\n'],
+  ['image/jpeg', '\xff\xd8'],
+  ['image/webp', 'RIFF'],
+  ['image/gif', 'GIF'],
 ]);
 const maxImageBytes = 20 * 1024 * 1024;
 const active = new Map<string, Promise<Blob>>();
@@ -22,11 +25,7 @@ export function connectAssetTransport(value: typeof transport) {
   transport = value;
 }
 export async function blobBase64(blob: Blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let text = '';
-  for (let i = 0; i < bytes.length; i += 8192)
-    text += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(text);
+  return encodeBase64(new Uint8Array(await blob.arrayBuffer()));
 }
 export interface PreparedAsset {
   id: string;
@@ -73,7 +72,13 @@ export async function getAsset(reference: string): Promise<Blob> {
   if (active.has(sha)) return active.get(sha)!;
   const job = (async () => {
     if (guestMode) {
-      const response = await fetch(new URL('/api/v1/guest-template/assets/' + sha, import.meta.env.VITE_SYNC_URL), {credentials:'omit',signal:AbortSignal.timeout(15000)});
+      const response = await fetch(
+        new URL(
+          '/api/v1/guest-template/assets/' + sha,
+          import.meta.env.VITE_SYNC_URL,
+        ),
+        { credentials: 'omit', signal: AbortSignal.timeout(15000) },
+      );
       if (!response.ok) throw Error('模板图片不可用');
       const asset = await prepareAsset(await response.blob());
       if (asset.id !== sha) throw Error('模板图片校验失败');
@@ -82,10 +87,7 @@ export async function getAsset(reference: string): Promise<Blob> {
     }
     if (!transport) throw Error('图片下载服务未就绪');
     const r = await transport('/api/v1/assets/' + sha, 'GET', undefined, true);
-    const blob = new Blob(
-      [Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0))],
-      { type: r.mediaType },
-    );
+    const blob = new Blob([decodeBase64(r.base64)], { type: r.mediaType });
     const digest = [
       ...new Uint8Array(
         await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()),
@@ -196,8 +198,13 @@ async function cacheInlineFavicon(icon: string): Promise<string> {
     return ''; // Malformed data URL from the site.
   }
   if (blob.size > maxImageBytes) return '';
-  const header = String.fromCharCode(...new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
-  if (!header.startsWith(signature) || (type === 'image/webp' && header.slice(8) !== 'WEBP'))
+  const header = String.fromCharCode(
+    ...new Uint8Array(await blob.slice(0, 12).arrayBuffer()),
+  );
+  if (
+    !header.startsWith(signature) ||
+    (type === 'image/webp' && header.slice(8) !== 'WEBP')
+  )
     return '';
   return cacheAsset(blob.type === type ? blob : blob.slice(0, blob.size, type));
 }
@@ -220,8 +227,12 @@ export function encodeChanges(
 ): Promise<Change[]> {
   // Keep shared work within this operation. A later retry must check the upload lease again.
   const cacheFavicon = oncePerIcon(cacheInlineFavicon);
-  const stageFavicon = oncePerIcon(ref => uploadAsset(ref, epoch));
-  async function encodeSavedTab(row: Row | null, upload: boolean, cloudIcon: unknown) {
+  const stageFavicon = oncePerIcon((ref) => uploadAsset(ref, epoch));
+  async function encodeSavedTab(
+    row: Row | null,
+    upload: boolean,
+    cloudIcon: unknown,
+  ) {
     if (!row?.icon || row.icon === cloudIcon) return row;
     let icon = row.icon;
     if (typeof icon === 'string' && /^data:image\//i.test(icon))
@@ -230,20 +241,28 @@ export function encodeChanges(
       return { ...row, icon: upload ? await stageFavicon(icon) : icon };
     return { ...row, icon: await encodeAssets(icon, epoch, upload) };
   }
-  return Promise.all(changes.map(async change => {
-    if (change.table === 'memos' || change.table === 'memoPages') return change;
-    if (change.table === 'savedTabs') {
-      const remote = shadow?.get('savedTabs:' + change.id);
-      const cloudIcon = (remote?.payload as Row | undefined)?.icon;
-      // The server compares against its exact stored value, including legacy inline icons.
-      const base = await encodeSavedTab(change.base, false, cloudIcon);
-      // Inline bytes survive deletion in the cloud row; external assets may need staging again.
-      const inline = typeof cloudIcon === 'string' && /^data:image\//i.test(cloudIcon);
-      const value = await encodeSavedTab(change.value, true, remote?.deleted && !inline ? undefined : cloudIcon);
-      return { ...change, base, value };
-    }
-    return encodeAssets(change, epoch);
-  }));
+  return Promise.all(
+    changes.map(async (change) => {
+      if (change.table === 'memos' || change.table === 'memoPages')
+        return change;
+      if (change.table === 'savedTabs') {
+        const remote = shadow?.get('savedTabs:' + change.id);
+        const cloudIcon = (remote?.payload as Row | undefined)?.icon;
+        // The server compares against its exact stored value, including legacy inline icons.
+        const base = await encodeSavedTab(change.base, false, cloudIcon);
+        // Inline bytes survive deletion in the cloud row; external assets may need staging again.
+        const inline =
+          typeof cloudIcon === 'string' && /^data:image\//i.test(cloudIcon);
+        const value = await encodeSavedTab(
+          change.value,
+          true,
+          remote?.deleted && !inline ? undefined : cloudIcon,
+        );
+        return { ...change, base, value };
+      }
+      return encodeAssets(change, epoch);
+    }),
+  );
 }
 export function collectAssets(value: unknown): string[] {
   const refs = new Set<string>();
@@ -283,7 +302,9 @@ export async function pruneAssetCache() {
         return;
       const refs = new Set(
         collectAssets(
-          (await database.syncShadow.toArray()).filter((e) => !e.deleted && e.table !== 'memos' && e.table !== 'memoPages'),
+          (await database.syncShadow.toArray()).filter(
+            (e) => !e.deleted && e.table !== 'memos' && e.table !== 'memoPages',
+          ),
         ),
       );
       for (const asset of await database.syncAssets.toArray()) {

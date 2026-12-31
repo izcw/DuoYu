@@ -156,7 +156,11 @@ export async function reviewIdentityProjects({
   await navigate('manage/apps/grants?id=' + app, '项目准入名单');
   await expect(page.locator('textarea')).toHaveValue(email);
   await page.locator('textarea').fill('');
-  await submit('/api/admin/apps/' + app + '/grants/preview', 'POST', '保存名单');
+  await submit(
+    '/api/admin/apps/' + app + '/grants/preview',
+    'POST',
+    '保存名单',
+  );
   const warning = page.getByRole('dialog', { name: '确认名单变更' });
   await expect(warning).toContainText('清空准入名单将阻止所有账号登录本项目');
   const beforeConfirmation = await db.query(

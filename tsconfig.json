@@ -2,11 +2,14 @@
   "extends": "./.wxt/tsconfig.json",
   "compilerOptions": {
     "strict": true,
-    "noUncheckedIndexedAccess": true
+    "noUncheckedIndexedAccess": true,
+    "jsx": "react-jsx",
+    "tsBuildInfoFile": "work/types/app.tsbuildinfo"
   },
-  "exclude": [
-    "node_modules",
-    ".output",
-    "work"
+  "exclude": ["node_modules", ".output", "work", "src/components/liquid-glass"],
+  "references": [
+    {
+      "path": "./tsconfig.glass.json"
+    }
   ]
 }

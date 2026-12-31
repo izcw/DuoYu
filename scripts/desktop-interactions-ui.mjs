@@ -1,17 +1,16 @@
 import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 await mkdir('work', { recursive: true });
 const ext = path.resolve('.output/chrome-mv3');
-const c = await chromium.launchPersistentContext(
+const c = await launchExtension(
   await mkdtemp(path.resolve('work/crud-audit-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`],
+    extension: ext,
   },
 );
 c.setDefaultTimeout(12000);

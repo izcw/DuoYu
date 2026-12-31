@@ -3,30 +3,31 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const ext = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/collections-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 900 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${ext}`,
-      `--disable-extensions-except=${ext}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension: ext,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 const fixtureServer = createServer((req, res) => {
   const name = /^\/workspace-fixture\/([A-Za-z0-9]+)$/.exec(req.url)?.[1];
-  res.writeHead(name ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.writeHead(name ? 200 : 404, {
+    'Content-Type': 'text/html; charset=utf-8',
+  });
   res.end(name ? '<title>' + name + '</title><p>Fixture</p>' : '');
 });
-await new Promise((resolve, reject) => fixtureServer.once('error', reject).listen(0, '127.0.0.1', resolve));
-const fixtures = 'http://127.0.0.1:' + fixtureServer.address().port + '/workspace-fixture';
+await new Promise((resolve, reject) =>
+  fixtureServer.once('error', reject).listen(0, '127.0.0.1', resolve),
+);
+const fixtures =
+  'http://127.0.0.1:' + fixtureServer.address().port + '/workspace-fixture';
 try {
   await prepareEditableDesktop(context);
   await context.route('https://api.bimg.cc/**', (r) =>
@@ -110,7 +111,9 @@ try {
     await group.getByRole('button', { name: action, exact: true }).click();
   }
   await expect(board).toBeVisible();
-  await expect(board.getByRole('complementary', { name: '浏览器打开的标签页' })).toBeVisible();
+  await expect(
+    board.getByRole('complementary', { name: '浏览器打开的标签页' }),
+  ).toBeVisible();
   await expect(board.locator('.workspace-save-controls')).toHaveCount(0);
   const alphaTab = board.locator(`[data-browser-tab-id="${tabs[0].id}"]`);
   await expect(alphaTab.locator('strong')).toHaveText('Alpha');
@@ -175,6 +178,66 @@ try {
     has: page.getByRole('button', { name: '项目资料', exact: true }),
   });
   await expect(first).toBeVisible();
+  async function waitForCardLayout() {
+    // A move renders an optimistic layout and then a persisted one. There
+    // can be a frame with no running animation between the two. Starting
+    // Playwright dragTo then can retry pointerdown at a stale position.
+    await expect
+      .poll(() =>
+        board.evaluate(async (el) => {
+          const frame = () =>
+            new Promise((resolve) => requestAnimationFrame(resolve));
+          const positions = () =>
+            [...el.querySelectorAll('[data-saved-id]')]
+              .map((node) => {
+                const r = node.getBoundingClientRect();
+                return [
+                  node.dataset.savedId,
+                  r.left,
+                  r.top,
+                  r.width,
+                  r.height,
+                ].join(':');
+              })
+              .join('|');
+          const before = positions();
+          await frame();
+          await frame();
+          return (
+            before === positions() &&
+            el
+              .getAnimations({ subtree: true })
+              .every((a) => !a.pending && a.playState !== 'running')
+          );
+        }),
+      )
+      .toBe(true);
+  }
+  // Clearing search animates the card list. A pointer above the previous
+  // position leaves the checkbox behind the link even when it is in view.
+  async function hoverSavedCard(title) {
+    await waitForCardLayout();
+    const card = first
+      .locator('.workspace-saved-tab')
+      .filter({ hasText: title });
+    await expect
+      .poll(async () => {
+        await card.hover();
+        return card.evaluate(async (el) => {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const checkbox = el.querySelector('input[type="checkbox"]');
+          if (!checkbox || !el.matches(':hover')) return false;
+          const bounds = checkbox.getBoundingClientRect();
+          return (
+            document.elementFromPoint(
+              bounds.left + bounds.width / 2,
+              bounds.top + bounds.height / 2,
+            ) === checkbox
+          );
+        });
+      })
+      .toBe(true);
+  }
   const firstId = await first.getAttribute('data-collection-id');
   await alphaTab.dragTo(first);
   await expect(page.locator('.drag-landing-preview')).toHaveCount(0);
@@ -193,7 +256,10 @@ try {
   await expect(page.locator('.drag-landing-preview')).toHaveCount(0);
   await expect(first.locator('.workspace-saved-tab')).toHaveCount(2);
   await expect(alphaTab).toHaveCount(0);
-  const duplicate = await page.evaluate(url => chrome.tabs.create({ url, active: false }), tabs[0].url);
+  const duplicate = await page.evaluate(
+    (url) => chrome.tabs.create({ url, active: false }),
+    tabs[0].url,
+  );
   const duplicateRow = board.locator(`[data-browser-tab-id="${duplicate.id}"]`);
   await duplicateRow.dragTo(first);
   await expect(duplicateRow).toHaveCount(0);
@@ -203,40 +269,68 @@ try {
     has: page.getByRole('button', { name: '稍后阅读', exact: true }),
   });
   const secondId = await second.getAttribute('data-collection-id');
-  const alphaCard = first.locator('.workspace-saved-tab').filter({ hasText: 'Alpha' });
+  const alphaCard = first
+    .locator('.workspace-saved-tab')
+    .filter({ hasText: 'Alpha' });
   // 首次点击应在后台打开；圆点出现后再点击，应激活同一标签。
   const alphaDot = alphaCard.getByRole('img', { name: '此链接已打开' });
-  const findAlphaTabs = () => page.evaluate(url => chrome.tabs.query({ url }), tabs[0].url);
+  const findAlphaTabs = () =>
+    page.evaluate((url) => chrome.tabs.query({ url }), tabs[0].url);
   await expect(alphaDot).toHaveCount(0);
   await alphaCard.click();
   await expect(alphaDot).toBeVisible();
   const [localAlpha] = await findAlphaTabs();
   assert.equal(localAlpha.active, false);
-  const otherWindow = await page.evaluate(url => chrome.windows.create({ url, focused: false }), tabs[0].url);
+  const otherWindow = await page.evaluate(
+    (url) => chrome.windows.create({ url, focused: false }),
+    tabs[0].url,
+  );
   await alphaCard.click();
-  await expect.poll(async () => (await findAlphaTabs()).find(tab => tab.id === localAlpha.id)?.active).toBe(true);
+  await expect
+    .poll(
+      async () =>
+        (await findAlphaTabs()).find((tab) => tab.id === localAlpha.id)?.active,
+    )
+    .toBe(true);
   assert.equal((await findAlphaTabs()).length, 2);
 
   // 两个窗口都有同一网址时优先当前窗口；只剩另一个窗口时，卡片也能将其置前。
-  await page.evaluate(async ({ owner, localAlpha, otherWindow }) => {
-    await chrome.tabs.remove(localAlpha.id);
-    await chrome.tabs.create({ windowId: otherWindow.id, url: 'about:blank', active: true });
-    await chrome.tabs.update(owner.id, { active: true });
-    await chrome.windows.update(owner.windowId, { focused: true });
-  }, { owner, localAlpha, otherWindow });
+  await page.evaluate(
+    async ({ owner, localAlpha, otherWindow }) => {
+      await chrome.tabs.remove(localAlpha.id);
+      await chrome.tabs.create({
+        windowId: otherWindow.id,
+        url: 'about:blank',
+        active: true,
+      });
+      await chrome.tabs.update(owner.id, { active: true });
+      await chrome.windows.update(owner.windowId, { focused: true });
+    },
+    { owner, localAlpha, otherWindow },
+  );
   await alphaCard.click();
-  await expect.poll(async () => (await findAlphaTabs()).map(tab => [tab.windowId, tab.active]))
+  await expect
+    .poll(async () =>
+      (await findAlphaTabs()).map((tab) => [tab.windowId, tab.active]),
+    )
     .toEqual([[otherWindow.id, true]]);
-  await expect.poll(() => page.evaluate(async () => (await chrome.windows.getLastFocused()).id)).toBe(otherWindow.id);
-  await page.evaluate(id => chrome.windows.remove(id), otherWindow.id);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await chrome.windows.getLastFocused()).id),
+    )
+    .toBe(otherWindow.id);
+  await page.evaluate((id) => chrome.windows.remove(id), otherWindow.id);
   await page.bringToFront();
   await expect(alphaDot).toHaveCount(0);
   await alphaCard.click({ button: 'right' });
-  await expect(alphaCard.getByRole('button', { name: '修改', exact: true })).toBeVisible();
+  await expect(
+    alphaCard.getByRole('button', { name: '修改', exact: true }),
+  ).toBeVisible();
   await expect(alphaCard.getByRole('combobox')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await alphaCard.dragTo(second.locator('.workspace-collection-heading'));
   await expect(second.locator('.workspace-saved-tab')).toHaveCount(1);
+  await waitForCardLayout();
   await second
     .locator('.workspace-saved-tab')
     .dragTo(first.locator('.workspace-saved-tab').first());
@@ -245,18 +339,7 @@ try {
     'Alpha',
     'Beta',
   ]);
-  // The emptied source collection changes the destination's vertical position.
-  // Wait for FLIP layout transitions before computing the next drag endpoints.
-  await expect
-    .poll(() =>
-      board.evaluate(
-        (el) =>
-          el
-            .getAnimations({ subtree: true })
-            .filter((a) => a.playState === 'running').length,
-      ),
-    )
-    .toBe(0);
+  await waitForCardLayout();
   await first
     .locator('.workspace-saved-tab')
     .nth(1)
@@ -268,7 +351,9 @@ try {
   ]);
   await second
     .getByRole('button', { name: '拖动集合 稍后阅读', exact: true })
-    .dragTo(first.locator('.workspace-collection-heading'), { targetPosition: { x: 12, y: 4 } });
+    .dragTo(first.locator('.workspace-collection-heading'), {
+      targetPosition: { x: 12, y: 4 },
+    });
   await expect(page.locator('.drag-landing-preview')).toHaveCount(0);
   await expect(page.locator('.workspace-collection').first()).toHaveAttribute(
     'data-collection-id',
@@ -288,10 +373,7 @@ try {
   await expect(board.locator('.workspace-saved-tab')).toHaveCount(1);
   await expect(board.locator('.workspace-open-tab')).toHaveCount(0);
   await board.getByRole('button', { name: '清空工作区搜索' }).click();
-  await first
-    .locator('.workspace-saved-tab')
-    .filter({ hasText: 'Alpha' })
-    .hover();
+  await hoverSavedCard('Alpha');
   await first.getByRole('button', { name: '更多 Alpha', exact: true }).click();
   await first
     .getByRole('button', { name: '移除收藏 Alpha', exact: true })
@@ -319,15 +401,9 @@ try {
       },
     });
   });
-  await first
-    .locator('.workspace-saved-tab')
-    .filter({ hasText: 'Alpha' })
-    .hover();
+  await hoverSavedCard('Alpha');
   await first.getByRole('checkbox', { name: '选择标签页 Alpha' }).check();
-  await first
-    .locator('.workspace-saved-tab')
-    .filter({ hasText: 'Beta' })
-    .hover();
+  await hoverSavedCard('Beta');
   await first.getByRole('checkbox', { name: '选择标签页 Beta' }).check();
   await expect(board.locator('.workspace-selection')).toContainText(
     '选择 2 项',
@@ -339,6 +415,35 @@ try {
     (await page.evaluate(() => window.copiedLinks)).split('\n').length,
     2,
   );
+  await board.getByRole('searchbox', { name: '搜索工作区' }).fill('Alpha');
+  await expect(board.locator('.workspace-saved-tab')).toHaveCount(1);
+  await board
+    .getByRole('button', { name: '复制所选链接', exact: true })
+    .click();
+  await page.screenshot({
+    path:
+      'work/visual-parity/dialogs-' +
+      (process.env.TEST_RENDERER || 'default') +
+      '/selection.png',
+    animations: 'disabled',
+  });
+  assert.equal(
+    await page.evaluate(() => window.copiedLinks),
+    fixtures + '/Alpha',
+    'Only copy visible selected cards',
+  );
+  await expect(board.locator('.workspace-selection')).toContainText(
+    '选择 1 项',
+  );
+  await board.getByRole('button', { name: '清空工作区搜索' }).click();
+  await expect(board.locator('.workspace-selection')).toContainText(
+    '选择 1 项',
+  );
+  await hoverSavedCard('Beta');
+  await first.getByRole('checkbox', { name: '选择标签页 Beta' }).check();
+  await expect(board.locator('.workspace-selection')).toContainText(
+    '选择 2 项',
+  );
   await board.getByRole('button', { name: '标记所选', exact: true }).click();
   await expect(
     first.getByRole('button', { name: '标记收藏 Alpha', exact: true }),
@@ -348,10 +453,7 @@ try {
   ).toHaveAttribute('aria-pressed', 'true');
   await board.getByRole('button', { name: '取消选择', exact: true }).click();
   await expect(board.locator('.workspace-selection')).toHaveCount(0);
-  await first
-    .locator('.workspace-saved-tab')
-    .filter({ hasText: 'Alpha' })
-    .hover();
+  await hoverSavedCard('Alpha');
   await first
     .getByRole('button', { name: '复制链接 Alpha', exact: true })
     .click();
@@ -359,16 +461,28 @@ try {
     await page.evaluate(() => window.copiedLinks),
     fixtures + '/Alpha',
   );
-  await first
-    .locator('.workspace-saved-tab')
-    .filter({ hasText: 'Alpha' })
-    .hover();
+  await hoverSavedCard('Alpha');
   await first.getByRole('button', { name: '更多 Alpha', exact: true }).click();
   await first.getByRole('button', { name: '修改', exact: true }).click();
   const editor = page.getByRole('dialog', { name: '修改标签页' });
   await editor.getByLabel('网址', { exact: true }).fill('javascript:alert(1)');
+  await expect(editor.locator('button[data-glass-host]')).toHaveCount(2);
+  await editor.screenshot({
+    path:
+      'work/visual-parity/dialogs-' +
+      (process.env.TEST_RENDERER || 'default') +
+      '/tab.png',
+    animations: 'disabled',
+  });
   await editor.getByRole('button', { name: '保存修改' }).click();
   await expect(editor.getByRole('alert')).toContainText('http');
+  await editor.screenshot({
+    path:
+      'work/visual-parity/dialogs-' +
+      (process.env.TEST_RENDERER || 'default') +
+      '/invalid-url.png',
+    animations: 'disabled',
+  });
   await editor.getByLabel('名称', { exact: true }).fill('Alpha edited');
   await editor
     .getByLabel('网址', { exact: true })
@@ -377,18 +491,13 @@ try {
   await expect(
     first.getByRole('button', { name: '更多 Alpha edited', exact: true }),
   ).toBeVisible();
-  await first
-    .locator('.workspace-saved-tab')
-    .filter({ hasText: 'Alpha edited' })
-    .hover();
+  await hoverSavedCard('Alpha edited');
   await first
     .getByRole('button', { name: '更多 Alpha edited', exact: true })
     .click();
   await first.getByRole('button', { name: '修改', exact: true }).click();
   await editor.getByLabel('名称', { exact: true }).fill('Alpha');
-  await editor
-    .getByLabel('网址', { exact: true })
-    .fill(fixtures + '/Alpha');
+  await editor.getByLabel('网址', { exact: true }).fill(fixtures + '/Alpha');
   await editor.getByRole('button', { name: '保存修改' }).click();
   await expect(editor).toHaveCount(0);
 
@@ -420,8 +529,13 @@ try {
     .poll(async () => (await page.evaluate(() => chrome.tabs.query({}))).length)
     .toBe(before + 3);
   for (const index of [0, 2]) {
-    [tabs[index]] = await page.evaluate(async url =>
-      (await chrome.tabs.query({})).filter(tab => (tab.pendingUrl || tab.url) === url), tabs[index].url);
+    [tabs[index]] = await page.evaluate(
+      async (url) =>
+        (await chrome.tabs.query({})).filter(
+          (tab) => (tab.pendingUrl || tab.url) === url,
+        ),
+      tabs[index].url,
+    );
   }
   await page.reload();
   await page.locator('.clock-time').waitFor();
@@ -612,10 +726,13 @@ try {
   await expect(page.locator('.drag-landing-preview')).toHaveCount(0);
   await page.waitForTimeout(250);
   async function dropAfterLoose(row) {
-    const handle = sortingSection.getByRole('button', { name: '拖动群组 排序测试' });
+    const handle = sortingSection.getByRole('button', {
+      name: '拖动群组 排序测试',
+    });
     await handle.scrollIntoViewIfNeeded();
     const start = await handle.boundingBox();
-    const x = start.x + start.width / 2, y = start.y + start.height / 2;
+    const x = start.x + start.width / 2,
+      y = start.y + start.height / 2;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 7, y);
@@ -705,15 +822,28 @@ try {
   ).toHaveText(['Gamma', 'Alpha']);
   await expect(grouped).toHaveCount(0);
   const originalIds = [tabs[0].id, tabs[2].id];
-  assert.equal(await page.evaluate(async ids =>
-    (await chrome.tabs.query({})).some(tab => ids.includes(tab.id)), originalIds), false);
-  await savedNativeGroup.getByRole('button', { name: '打开集合 项目调研 的全部标签页' }).click();
-  const reopened = board.locator('.workspace-browser-group[aria-label="项目调研"]');
+  assert.equal(
+    await page.evaluate(
+      async (ids) =>
+        (await chrome.tabs.query({})).some((tab) => ids.includes(tab.id)),
+      originalIds,
+    ),
+    false,
+  );
+  await savedNativeGroup
+    .getByRole('button', { name: '打开集合 项目调研 的全部标签页' })
+    .click();
+  const reopened = board.locator(
+    '.workspace-browser-group[aria-label="项目调研"]',
+  );
   await expect(reopened.locator('.workspace-open-tab')).toHaveCount(2);
   const restoredId = Number(await reopened.getAttribute('data-group-id'));
   const restored = board.locator(`[data-group-id="${restoredId}"]`);
   await expect(restored).toHaveAttribute('data-group-color', 'blue');
-  [tabs[2], tabs[0]] = await page.evaluate(id => chrome.tabs.query({ groupId: id }), restoredId);
+  [tabs[2], tabs[0]] = await page.evaluate(
+    (id) => chrome.tabs.query({ groupId: id }),
+    restoredId,
+  );
   await groupAction('项目调研', '删除集合');
   await board.getByRole('button', { name: '确认删除', exact: true }).click();
   await expect(savedNativeGroup).toHaveCount(0);
@@ -755,7 +885,7 @@ try {
   );
   assert.equal(actualGrouped[0].groupId, actualGrouped[1].groupId);
   assert.notEqual(actualGrouped[0].groupId, -1);
-  // Native grouping has completed before Vue's leave animation necessarily does.
+  // Native grouping has completed before the exit animation necessarily does.
   // Wait for the old ungrouped cards to leave before addressing each unique tab.
   await expect(
     board.locator(`[data-browser-tab-id="${tabs[0].id}"]`),
@@ -816,7 +946,9 @@ try {
   await expect(board.locator('h1')).toHaveText('工作项目');
   await expect(board.locator('.workspace-collection')).toHaveCount(0);
   await create('项目会话');
-  await board.locator(`[data-browser-tab-id="${tabs[0].id}"]`).dragTo(board.locator('.workspace-collection').first());
+  await board
+    .locator(`[data-browser-tab-id="${tabs[0].id}"]`)
+    .dragTo(board.locator('.workspace-collection').first());
   await expect(page.locator('.drag-landing-preview')).toHaveCount(0);
   await expect(board.locator('.workspace-saved-tab')).toHaveCount(1);
   await board
@@ -924,16 +1056,25 @@ try {
     board.getByRole('menuitem', { name: '删除空间', exact: true }),
   ).toBeDisabled();
   await page.keyboard.press('Escape');
-  const dockGrid = page.getByRole('navigation', { name: '快捷 Dock', exact: true });
+  const dockGrid = page.getByRole('navigation', {
+    name: '快捷 Dock',
+    exact: true,
+  });
   const docks = dockGrid.locator('[data-dock-id]');
   await expect(docks).toHaveCount(4);
   for (const id of ['duoyu-home', 'duoyu-workspace', 'duoyu-memo']) {
-    await expect(dockGrid.locator(`[data-dock-id="${id}"]`)).not.toHaveAttribute('data-drag-handle');
+    await expect(
+      dockGrid.locator(`[data-dock-id="${id}"]`),
+    ).not.toHaveAttribute('data-drag-handle');
   }
-  await expect(dockGrid.locator('[data-dock-id="duoyu-canvas"]')).toHaveCount(0);
+  await expect(dockGrid.locator('[data-dock-id="duoyu-canvas"]')).toHaveCount(
+    0,
+  );
   await page.keyboard.press('ArrowRight');
   await expect(board).toHaveCount(0);
-  await expect(dockGrid.getByRole('button', { name: '便签', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(
+    dockGrid.getByRole('button', { name: '便签', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('ArrowLeft');
   await expect(board).toBeVisible();
   await page.reload();
@@ -1008,5 +1149,5 @@ try {
   );
 } finally {
   await context.close();
-  await new Promise(resolve => fixtureServer.close(resolve));
+  await new Promise((resolve) => fixtureServer.close(resolve));
 }

@@ -1,26 +1,29 @@
-import { onUnmounted, ref, watch, type Ref } from 'vue';
+import { useLayoutEffect, useRef } from 'react';
+import { useSignal, type Signal } from '@preact/signals-react';
+import { useChange } from '@/shared/react';
+
 import { getCachedResult, resolveSuggestions } from './bing';
 
 export function useSearchSuggestions(
-  query: Ref<string>,
-  composing: Ref<boolean>,
+  query: Signal<string>,
+  composing: Signal<boolean>,
 ) {
-  const suggestions = ref<string[]>([]);
-  const related = ref(false);
-  const loading = ref(false);
-  const failed = ref(false);
-  let controller: AbortController | undefined;
-  let revision = 0;
-  let debounce: ReturnType<typeof setTimeout> | undefined;
+  const suggestions = useSignal<string[]>([]);
+  const related = useSignal(false);
+  const loading = useSignal(false);
+  const failed = useSignal(false);
+  const controller = useRef<AbortController | undefined>(undefined);
+  const revision = useRef(0);
+  const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   function cancel() {
-    revision++;
-    clearTimeout(debounce);
-    controller?.abort();
+    revision.current++;
+    clearTimeout(debounce.current);
+    controller.current?.abort();
     loading.value = false;
   }
-  watch([query, composing], () => {
+  useChange([query.value, composing.value] as const, () => {
     cancel();
-    const currentRevision = revision;
+    const currentRevision = revision.current;
     const text = query.value.trim();
     failed.value = false;
     related.value = false;
@@ -40,28 +43,34 @@ export function useSearchSuggestions(
     );
     // Display the local option and cached matches immediately. Only debounce network work.
     loading.value = true;
-    debounce = setTimeout(
+    debounce.current = setTimeout(
       () => void fetchSuggestions(text, currentRevision),
       100,
     );
   });
   async function fetchSuggestions(text: string, currentRevision: number) {
-    if (currentRevision !== revision) return;
+    if (currentRevision !== revision.current) return;
     const request = new AbortController();
-    controller = request;
+    controller.current = request;
     try {
       const result = await resolveSuggestions(text, request.signal);
-      if (revision !== currentRevision || request.signal.aborted) return;
+      if (revision.current !== currentRevision || request.signal.aborted)
+        return;
       suggestions.value = result.items;
       related.value = result.related;
     } catch {
-      if (revision === currentRevision && !request.signal.aborted)
+      if (revision.current === currentRevision && !request.signal.aborted)
         failed.value = true;
     } finally {
-      if (controller === request) controller = undefined;
-      if (revision === currentRevision) loading.value = false;
+      if (controller.current === request) controller.current = undefined;
+      if (revision.current === currentRevision) loading.value = false;
     }
   }
-  onUnmounted(cancel);
+  useLayoutEffect(
+    () => () => {
+      cancel();
+    },
+    [],
+  );
   return { suggestions, related, loading, failed, cancel };
 }

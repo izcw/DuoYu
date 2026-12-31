@@ -1,9 +1,9 @@
-import { ref } from 'vue';
+import { signal } from '@preact/signals-react';
 import { database } from '../../shared/storage/database';
 import { accountStorage, scopedKey } from '../../shared/storage/account';
 export const prefix = 'wallpaperDesktop:';
 const key = 'duoyu-device-desktop';
-export const activeDesktop = ref(accountStorage.getItem(key) || 'default');
+export const activeDesktop = signal(accountStorage.getItem(key) || 'default');
 export interface Desktop {
   id: string;
   created: number;

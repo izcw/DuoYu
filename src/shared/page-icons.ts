@@ -1,17 +1,17 @@
-import { defineAsyncComponent, type Component } from 'vue';
-import Home from '@icon-park/vue-next/es/icons/Home';
-import Bookmark from '@icon-park/vue-next/es/icons/Bookmark';
-import Star from '@icon-park/vue-next/es/icons/Star';
-import Heart from '@icon-park/vue-next/es/icons/Like';
-import Folder from '@icon-park/vue-next/es/icons/Folder';
-import Briefcase from '@icon-park/vue-next/es/icons/Briefcase';
-import Code from '@icon-park/vue-next/es/icons/Terminal';
-import Notes from '@icon-park/vue-next/es/icons/Notes';
-import Search from '@icon-park/vue-next/es/icons/Search';
-import Setting from '@icon-park/vue-next/es/icons/Setting';
-import Add from '@icon-park/vue-next/es/icons/Add';
-import Notebook from '@icon-park/vue-next/es/icons/Notebook';
-import Leaf from '@icon-park/vue-next/es/icons/Leaf';
+import { lazy } from 'react';
+import Home from '@icon-park/react/es/icons/Home';
+import Bookmark from '@icon-park/react/es/icons/Bookmark';
+import Star from '@icon-park/react/es/icons/Star';
+import Heart from '@icon-park/react/es/icons/Like';
+import Folder from '@icon-park/react/es/icons/Folder';
+import Briefcase from '@icon-park/react/es/icons/Briefcase';
+import Code from '@icon-park/react/es/icons/Terminal';
+import Notes from '@icon-park/react/es/icons/Notes';
+import Search from '@icon-park/react/es/icons/Search';
+import Setting from '@icon-park/react/es/icons/Setting';
+import Add from '@icon-park/react/es/icons/Add';
+import Notebook from '@icon-park/react/es/icons/Notebook';
+import Leaf from '@icon-park/react/es/icons/Leaf';
 
 export const pageIconGroups = [
   {
@@ -144,7 +144,10 @@ export const pageIconGroups = [
 export const pageIcons = pageIconGroups.flatMap((group) => group.icons);
 
 const known = new Set(pageIcons.map((icon) => icon.id));
-const components = new Map<string, Component>([
+const components = new Map<
+  string,
+  React.ComponentType<React.ComponentProps<typeof Home>>
+>([
   ['Home', Home],
   ['Bookmark', Bookmark],
   ['Star', Star],
@@ -170,9 +173,9 @@ export function pageIcon(id?: string) {
   const name = pageIconName(id);
   let icon = components.get(name);
   if (!icon) {
-    icon = defineAsyncComponent(async () => {
+    icon = lazy(async () => {
       const library = await import('./additional-page-icons');
-      return library[name as AdditionalIcon] || Bookmark;
+      return { default: library[name as AdditionalIcon] || Bookmark };
     });
     components.set(name, icon);
   }

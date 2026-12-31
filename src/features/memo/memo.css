@@ -223,8 +223,7 @@
   background: var(--theme-panel);
   box-shadow: 0 6px 28px #10101630;
 }
-.memo-menu > button,
-.memo-dialog-actions button {
+.memo-menu > button {
   padding: 8px 12px;
   border: 0;
   border-radius: 8px;
@@ -259,16 +258,9 @@
   outline-offset: 2px;
   color: var(--theme-text);
 }
-.memo-menu .memo-danger,
-.memo-dialog-actions .memo-danger {
+.memo-menu .memo-danger {
   color: var(--memo-danger, #aa3032);
 }
-.memo-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.memo-dialog-actions button,
 .memo-error {
   background: var(--theme-control);
 }

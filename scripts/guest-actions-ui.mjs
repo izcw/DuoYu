@@ -1,16 +1,15 @@
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { openGridMenu } from './ui-helpers.mjs';
 const ext = path.resolve(process.argv[2] || '.output/chrome-mv3');
 const profile = await mkdtemp(path.resolve('work/guest-actions-ui-'));
-const ctx = await chromium.launchPersistentContext(profile, {
-  channel: 'msedge',
+const ctx = await launchExtension(profile, {
   headless: true,
   viewport: { width: 1440, height: 1000 },
-  ignoreDefaultArgs: ['--disable-extensions'],
-  args: ['--load-extension=' + ext, '--disable-extensions-except=' + ext],
+  extension: ext,
 });
 try {
   // The public template can change independently of the extension.
@@ -119,10 +118,10 @@ try {
     .click();
   await prompt('删除收藏');
   await button('登录多鱼账号').click();
-  await button('备份与恢复').click();
+  await page.getByRole('radio', { name: '备份与恢复', exact: true }).click();
   await button('导入备份').click();
   await prompt('导入备份');
-  await button('常规设置').click();
+  await page.getByRole('radio', { name: '常规设置', exact: true }).click();
   await page.getByRole('combobox', { name: '玻璃效果' }).click();
   await page.getByRole('option', { name: '柔和', exact: true }).click();
   await prompt('修改玻璃效果');

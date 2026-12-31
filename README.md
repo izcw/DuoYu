@@ -1,16 +1,19 @@
 # 多鱼 DuoYu
 
-基于 Vue 3、TypeScript、WXT 和 GridStack 的 Chrome Manifest V3 新标签页扩展。
+基于 React 19、TypeScript、WXT 和 GridStack 的 Chrome Manifest V3 新标签页扩展。
 
 业务后端与管理端使用 Go、PostgreSQL、Vue 3、Element Plus 和 ECharts。正式入口：[多鱼管理系统](https://sync.duoyu.link/)，仅 DuoYu-ID 账号8888888888可登录。用户文件、配额、用户数据模板、官方默认模板及部署测试见 [后端与管理说明](../DuoYu-Backend/README.md)。
+
+本次扩展升级见 [React 迁移、验收与回退](docs/react-migration.md)。云同步的客户端与服务端变动见 [云同步交付说明](docs/cloud-sync-delivery.md)。
 
 ## 环境与命令
 
 - Node.js 22+
 - pnpm 10.18.0（仓库提交锁文件）
+- 新目录首次构建可将 `.env.example` 复制为 `.env`，已有配置请保留。
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 pnpm check
 pnpm build
@@ -36,11 +39,13 @@ pnpm test:wallpaper
 快速开合、键盘操作、窄屏触摸、减少动态效果及引擎选择持久化。
 
 `pnpm test:review` 在生产构建后运行三端回归脚本，默认使用 Edge，
-也可通过 `TEST_BROWSER_CHANNEL` 设置支持该变量的用例。每项输出和退出状态写入
+在 PowerShell 设置 `$env:TEST_BROWSER_CHANNEL = 'chrome'` 后可用本机 Chrome 运行。测试入口为每个临时浏览器单独加载扩展。每项输出和退出状态写入
 `work/review-regression-时间戳/`，任意失败都会使汇总命令失败。
 该入口覆盖两端管理 API 错误响应、扩展认证协议、本地数据、搜索、引擎、收藏、
 桌面多选/碰撞/尺寸边界、文件夹排序/分页/删除恢复、工作区 CRUD/拖拽/跨窗口/键盘焦点、离线背景可读性、认证会话恢复、资源清理、冲突处理、壁纸缓存/上传/选择竞争、商店分类竞态/分页重试、快捷轮盘、Dock 排序与转移，以及认证等待期间的退出和跨页面账号隔离；
 不包含真实 OIDC 登录、服务器数据库测试和依赖外网的冒烟测试。三端源码需按当前同级目录存放。
+
+生产构建后执行 `pnpm test:react`，再执行 `pnpm test:glass:reload` 与 `pnpm test:sync:tabs`。前者检查 Liquid Glass 源码、弹窗、JSON 与图片备份、跨页导入、工作区、拖放和图标，后两项分别中断图形初始化和等待空闲同步周期。`pnpm test:visual` 保留截图，`pnpm test:performance` 记录入口资源、交互和堆内存。指定 `TEST_RENDERER=fallback` 或 `software` 可用同一回归命令验证无 WebGL 和 SwiftShader 路径。线上接口、真实用户数据和生产密钥不参与这些专项检查。
 
 执行 `pnpm build` 后，可用 `node scripts/responsive-ui.mjs` 单独验证 12 档窗口尺寸。该脚本默认使用 Edge，设置 `TEST_BROWSER_CHANNEL=chrome` 可以改用 Chrome。用例使用临时浏览器资料和本地样本，检查亮色壁纸、深色主题、窗口缩放前后的收藏坐标、文件夹、搜索、工作区、便签和设置面板。
 
@@ -118,9 +123,12 @@ ZIP 解压分发默认使用仓库根目录 `extension-identity.json` 中的公�
 `ckibhfgimlfmnmlpdnjgpofdddchkalh`。账号中心项目登记该 ID 的 `https://ckibhfgimlfmnmlpdnjgpofdddchkalh.chromiumapp.org/oidc` 回调，账号中心、业务 Go 和 Node 同步服务均允许对应的 `chrome-extension://ckibhfgimlfmnmlpdnjgpofdddchkalh` 来源。
 未来创建商店条目时，可以用对应商店的公开 `VITE_EXTENSION_PUBLIC_KEY` 覆盖构建身份，并为该商店登记其精确的回调和来源。
 
-从旧版迁移时，先在旧版完成同步。游客或只保存在本机的数据，在旧版的「设置 → 备份与恢复」导出 JSON。将新版解压到另一目录后加载，登录原账号并核对云端数据。需要迁移游客收藏时，在新版「备份与恢复」导入旧版导出的 JSON。导入会添加收藏，已云同步的数据请先核对，避免再次导入相同内容。确认数据齐全后再停用旧版。
+升级前关闭正在编辑的标签页，确认修改已保存、账号同步已完成，在「设置 → 备份与恢复」导出 JSON，并保留旧包。不要先卸载扩展或清除浏览器数据。
 
-点击“立即同步”会先获取最新的远端修改，再创建一份云端备份。同步和列表更新结束后可以选择要恢复的版本。确认恢复期间会暂时停用“立即同步”。如果另一台设备在确认前更新了数据，页面会提示重新选择备份。
+- **同一扩展 ID**。在同一浏览器资料内更新原加载目录的文件，在扩展管理页点击「重新加载」。重新打开新标签页，核对访客或账号数据。已有数据无需再次导入。
+- **旧版 ID 不同或更换浏览器资料**。将新版解压至单独目录，加载并登录原账号，核对云端数据。需要迁移仅存本机的内容时才导入旧 JSON。导入按新增处理，选择设置可能更新偏好。同一资料和账号再次导入相同文件需要明确确认，跨设备或重新导出的文件应先人工核对。确认数据齐全后再停用旧版。
+
+「立即同步」会提交待同步内容并拉取新修改，再建立一份云端备份。列表保留最近 5 份，备份不包含尚未解决的本地冲突。请先处理同步更改，再选择要恢复的记录。确认期间暂停「立即同步」。如果云端修订已变化，取消并重新选择。如果记录已轮换，列表会尝试自动刷新。恢复会替换账号数据，并在后续同步时更新其他设备。
 
 `node scripts/extension-identity-ui.mjs <ZIP解压目录>` 验证实际交付包与仓库公钥一致，并在 Chrome/Edge 的两个目录核对 ID 和回调。省略目录时验证临时公钥覆盖和无效配置拒绝。
 公钥获取方法见 [Chrome 官方文档](https://developer.chrome.com/docs/extensions/reference/manifest/key)。
@@ -129,12 +137,22 @@ ZIP 解压分发默认使用仓库根目录 `extension-identity.json` 中的公�
 
 ```text
 public/                  原始 Logo、favicon 和扩展尺寸图标
-src/entrypoints/newtab/   新标签页入口与界面组装
+src/entrypoints/newtab/  新标签页 React 入口与界面组装
+src/entrypoints/popup/   工具栏弹窗
+src/entrypoints/background.ts  MV3 后台、身份及请求转发
+src/components/liquid-glass/   固定版本的上游原始组件
+src/shared/components/   通用弹窗、按钮、图标、菜单和轮盘
+src/shared/glass/        图形预热、能力检查与回退
+src/features/auth/       登录、账号面板、云端备份
+src/features/sync/       事务捕获、同步、冲突、附件与 JSON 导入
+src/features/library/    收藏、文件夹、组件与布局
+src/features/memo/       Markdown 编辑器、便签菜单和归档
+src/features/shortcuts/  快捷方式
 src/features/clock/      本地时间与日期
 src/features/search/     搜索表单与浏览器搜索
 src/features/wallpaper/  每日 4K 壁纸
 src/features/desktop/    GridStack 生命周期与桌面适配
-src/features/workspace/ 标签页工作区、集合与浏览器标签页同步
+src/features/workspace/  标签页工作区、集合与浏览器标签页同步
 src/styles/              全局样式与设计变量
 src/shared/storage/      Dexie 本地数据库与版本化表结构
 wxt.config.ts            扩展构建、权限及 Manifest 配置
@@ -142,7 +160,7 @@ wxt.config.ts            扩展构建、权限及 Manifest 配置
 
 ## 实现约定
 
-- Vue 管理组件内容；GridStack 管理网格位置。桌面提供分类网址卡片，工作区提供标签页集合；登录 DuoYu-ID 后通过业务后端进行云同步，本地数据由 Dexie 持久化。
+- React 管理页面、弹窗与控件，GridStack 管理网格位置。桌面提供分类网址卡片，工作区提供标签页集合；登录 DuoYu-ID 后通过业务后端进行云同步，本地数据由 Dexie 持久化。
 - 新标签页按账号核验身份。再次打开时先用该账号上次确认的玻璃效果渲染搜索框和 Dock，再按 IndexedDB 中的当前值校正。首次使用或缓存无效时直接读取数据库。
 - 工作区按需加载。悬停或聚焦 Dock 入口会提前加载对应的本地模块。如果当天使用过工作区，再开新标签页时会等 Dock 数据就绪并在浏览器空闲时预加载。使用日期只存在当前账号的本地缓存，不随备份导出或同步。打开工作区后才会读取浏览器标签页。
 - 时间遵循设备本地时区，24 小时制，秒级更新。
@@ -212,11 +230,11 @@ wxt.config.ts            扩展构建、权限及 Manifest 配置
 
 在可编辑的网格中，可以拖动单行便签左侧的点状手柄来移动卡片。点击文字区域可直接输入和选择内容。
 
-收藏库使用独立的 Dexie v5 `libraryItems` 表，与工作区的 `tabCollections` 分开；升级保留现有记录。轮盘加载时按固定 ID 补齐功能入口，不重置用户自定义网址或排序。
+收藏库使用独立的 Dexie `libraryItems` 表，与工作区的 `tabCollections` 分开；升级保留现有记录。轮盘加载时按固定 ID 补齐功能入口，不重置用户自定义网址或排序。
 收藏图标支持自定义图片 URL，默认使用 Chrome 的本地 favicon 接口（新增 `favicon` 权限），无需第三方图标代理；加载失败显示名称首字。实现依据 [Chrome favicon 文档](https://developer.chrome.com/docs/extensions/how-to/ui/favicons)。目前收藏库管理多鱼自己的网址，不修改浏览器原生书签。
-`pnpm test:library` 验证轮盘兼容、两个入口、收藏增删改查、文件夹拖拽与排序、数据隔离、持久化和窄屏布局。
+`pnpm test:library` 验证收藏增删改查、网格、页面图标、菜单、排序、跨页拖动和文件夹分页。`pnpm test:widget-links` 补充检查链接、文件夹和 Dock 转移。
 
-`src/shared/components/composite/RadialWheel.vue` 统一处理圆周布局、白点就近吸附、反向收起动画、拖拽排序和键盘操作。
+`src/shared/components/composite/RadialWheel.tsx` 统一处理圆周布局、白点就近吸附、反向收起动画、拖拽排序和键盘操作。
 `shape` 区分完整圆周与左侧半圆弧；`interaction` 预留 `clickButton`、`holdButton`、`dragButton`（0 左键、2 右键），入口组件按各自触发区域使用配置。
 搜索引擎采用左键点击/长按，壁纸快捷轮盘采用右键点击/长按；两者都用左键拖拽图标排序。快捷轮盘中心不显示，保留直径 44px 的判定区域，中心范围内不会切换白点，展开后再次右键关闭。排序分别保存在 Dexie `shortcuts` 表的 `engines` 和 `wallpaper` 记录中。
 `pnpm test:radial` 检查左右键差异、中心锁定、最近图标预览、关闭行为与搜索引擎排序持久化；`pnpm test:shortcuts` 覆盖网址添加、拖拽、长按跳转和空白区域限制。
@@ -225,12 +243,12 @@ wxt.config.ts            扩展构建、权限及 Manifest 配置
 
 ## 玻璃材质
 
-当前入口使用 CSS `backdrop-filter`，从已合成的局部背景采样，不再挂载旧 WebGL 画布。右上角提供真实、自然、柔和三档，并通过账号偏好保存。`desktop/glass/renderer.ts` 和 `LiquidGlassLayer.vue` 为历史实现，不能把它们的GPU指标当成当前页面指标。
-`pnpm test:glass` 检查首页/收藏页的局部背景、三档材质、离线文字可读性及工作区焦点/动画。旧 `scripts/glass.mjs`、`workspace.mjs`、`widgets.mjs`、`widget-links.mjs`、`library.mjs` 保留历史模型参考；相应 package 命令已指向当前功能回归，不再要求不存在的 WebGL 或旧独立收藏弹窗。
+桌面卡片与 Dock 使用 CSS `backdrop-filter`，从已合成的局部背景采样，不再挂载旧 WebGL 画布。右上角提供真实、自然、柔和三档，并通过账号偏好保存。设置页、编辑器及其他弹窗中的 Liquid Glass 按钮和标签按需启用 WebGL，在图形准备完成前或设备不支持时使用原组件的 CSS 外观。
+`pnpm test:glass` 检查首页/收藏页的局部背景、三档材质、离线文字可读性及工作区焦点/动画。旧 `scripts/glass.mjs`、`workspace.mjs`、`widgets.mjs`、`library.mjs` 保留历史模型参考；相应 package 命令已指向当前功能回归，不再要求不存在的 WebGL 或旧独立收藏弹窗。
 
 ### 统一玻璃样式
 
-- `src/styles/tokens.css`：颜色、透明度、模糊档位、饱和度、高光和交互底色的唯一参数入口。WebGL 在初始化时通过 `src/shared/glass-material.ts` 读取同一组参数。
+- `src/styles/tokens.css` 定义桌面的颜色、透明度、模糊档位、饱和度、高光和交互底色。Liquid Glass 组件通过属性和外部类设置样式，原始源码由 `node scripts/verify-liquid-glass.mjs` 校验。
 - `glass-surface`、`liquid-glass`：共用 CSS 背景与模糊材质，组件负责尺寸、圆角和布局。联想框与轮盘跟随全局玻璃档位；实色管理弹窗保留自己的外观。
 - `glass-control`：默认透明的控件；与 `glass-interactive` 配合，统一 hover、按下、键盘焦点以及 ARIA 展开/选中状态。禁用控件不触发交互底色。
 - 交互效果以引擎中心按钮为准：`#efefed`、16% 不透明度；不叠加额外模糊。移动、缩放等与几何相关的动画仍由具体组件负责。图标图片本身的底色不属于玻璃材质。

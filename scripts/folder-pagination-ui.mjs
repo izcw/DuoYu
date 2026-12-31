@@ -2,21 +2,17 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/folder-pagination-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 1000 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-    ],
+    extension,
   },
 );
 context.setDefaultTimeout(12000);
@@ -32,7 +28,9 @@ try {
   // exercise the rendered folder and its normal deletion transaction.
   await page.evaluate(async () => {
     const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('duoyu-account-' + localStorage.getItem('duoyu-sync-account'));
+      const request = indexedDB.open(
+        'duoyu-account-' + localStorage.getItem('duoyu-sync-account'),
+      );
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -83,17 +81,22 @@ try {
     .click();
   const dialog = page.getByRole('dialog', { name: '分页验证', exact: true });
   await expect(dialog.locator('.folder-link')).toHaveCount(50);
-  const gridSize = () => dialog.locator('.folder-auto-grid').evaluate((el) => ({
-    cols: el.gridstack.getColumn(),
-    rows: el.gridstack.opts.maxRow,
-  }));
+  const gridSize = () =>
+    dialog.locator('.folder-auto-grid').evaluate((el) => ({
+      cols: el.gridstack.getColumn(),
+      rows: el.gridstack.opts.maxRow,
+    }));
   await expect.poll(gridSize).toEqual({ cols: 10, rows: 5 });
   await page.setViewportSize({ width: 390, height: 844 });
   const scroller = dialog.locator('.folder-icon-grid');
   await expect.poll(gridSize).toEqual({ cols: 5, rows: 10 });
   await expect.poll(() => scroller.evaluate((el) => el.scrollHeight)).toBe(800);
-  await scroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await expect(dialog.locator('.folder-link').last()).toBeInViewport({ ratio: 0.98 });
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(dialog.locator('.folder-link').last()).toBeInViewport({
+    ratio: 0.98,
+  });
   await expect(dialog.locator('.folder-link')).toHaveCount(50);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect.poll(gridSize).toEqual({ cols: 10, rows: 5 });

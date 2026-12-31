@@ -1,0 +1,53 @@
+.my-wallpapers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.wallpaper-card {
+  width: 100%;
+  background: #f5f5f7;
+}
+.upload-card {
+  position: relative;
+  min-width: 0;
+}
+.upload-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #555;
+  font-size: 13px;
+}
+.upload-empty > span {
+  font-size: 30px;
+}
+.upload-empty small {
+  color: #999;
+  font-size: 11px;
+}
+.replace-upload {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  color: white;
+  background: #0006;
+  cursor: pointer;
+}
+
+.delete-upload {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: #0006;
+  color: white;
+  cursor: pointer;
+  font-size: 20px;
+}

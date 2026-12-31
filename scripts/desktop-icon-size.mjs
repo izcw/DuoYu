@@ -2,21 +2,17 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1920, height: 1800 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -47,7 +43,22 @@ try {
       .click();
     await expect(card).toHaveAttribute('data-width', String(w));
     await expect(card).toHaveAttribute('data-height', String(h));
-    await page.waitForTimeout(300);
+    // The resize spring and grid transition use rAF. Wait for their actual
+    // completion before comparing layout at sub-pixel precision.
+    await expect
+      .poll(async () =>
+        card.evaluate(
+          (el) =>
+            el
+              .getAnimations({ subtree: true })
+              .filter(
+                (a) =>
+                  a.playState === 'running' &&
+                  a.effect?.getComputedTiming().iterations !== Infinity,
+              ).length,
+        ),
+      )
+      .toBe(0);
   }
   await resize(3, 1);
   const check = async () =>
@@ -83,11 +94,15 @@ try {
     el.closest('.library-cell-grid').gridstack.update(el, { y: 1 }),
   );
   await resize(1, 3);
-  const vertical = await check();
-  assert.ok(
-    vertical.every((i) => i.fits && Math.abs(i.width - i.height) < 0.1),
-    JSON.stringify(vertical),
-  );
+  await expect
+    .poll(async () => {
+      const vertical = await check();
+      return (
+        vertical.length === 3 &&
+        vertical.every((i) => i.fits && Math.abs(i.width - i.height) < 0.1)
+      );
+    })
+    .toBe(true);
   await page.mouse.move(900, 400);
   await page.mouse.wheel(0, 180);
   await expect(page.locator('.desktop-pages')).toHaveAttribute(

@@ -64,8 +64,13 @@ async function ready(state, url) {
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw Error(state.name + ' never became healthy: ' + lastObservation +
-    '; process output: ' + (state.output.trim() || '(empty)'));
+  throw Error(
+    state.name +
+      ' never became healthy: ' +
+      lastObservation +
+      '; process output: ' +
+      (state.output.trim() || '(empty)'),
+  );
 }
 async function check(name, fn) {
   try {

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './test-renderer.mjs';
 import { openGridMenu } from '../ui-helpers.mjs';
 
 async function createLink(page, label) {
@@ -13,11 +14,9 @@ async function createLink(page, label) {
     .fill('https://example.invalid/' + label);
   await page.getByLabel('收藏名称', { exact: true }).fill(label);
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  const tile = page
-    .locator('.grid-stack-item')
-    .filter({
-      has: page.getByRole('button', { name: '打开收藏 ' + label, exact: true }),
-    });
+  const tile = page.locator('.grid-stack-item').filter({
+    has: page.getByRole('button', { name: '打开收藏 ' + label, exact: true }),
+  });
   await expect(tile).toBeVisible();
   return await tile.getAttribute('data-library-id');
 }
@@ -52,19 +51,11 @@ export async function measureDeviceWrites({
   account,
   evidence,
 }) {
-  const peer = await chromium.launchPersistentContext(
-    path.join(evidence, 'write-load-peer'),
-    {
-      channel: 'msedge',
-      headless: true,
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: [
-        `--ignore-certificate-errors-spki-list=${pin}`,
-        `--load-extension=${extension}`,
-        `--disable-extensions-except=${extension}`,
-      ],
-    },
-  );
+  const peer = await launchExtension(path.join(evidence, 'write-load-peer'), {
+    headless: true,
+    extension,
+    args: [`--ignore-certificate-errors-spki-list=${pin}`],
+  });
   const samples = [];
   let passed = false,
     offlineVerified = false;

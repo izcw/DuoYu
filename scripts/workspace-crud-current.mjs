@@ -1,27 +1,28 @@
 import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 await mkdir('work', { recursive: true });
 const extension = path.resolve(
   process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
 );
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/workspace-current-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1440, height: 900 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-    ],
+    extension,
   },
 );
 try {
-  const whiteWallpaper = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFUlEQVR4nGP8//8/AzbAhFV00EoAAFbUAw037MyjAAAAAElFTkSuQmCC', 'base64');
-  await context.route('https://api.bimg.cc/**', route => route.fulfill({ contentType: 'image/png', body: whiteWallpaper }));
+  const whiteWallpaper = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFUlEQVR4nGP8//8/AzbAhFV00EoAAFbUAw037MyjAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  await context.route('https://api.bimg.cc/**', (route) =>
+    route.fulfill({ contentType: 'image/png', body: whiteWallpaper }),
+  );
   await prepareEditableDesktop(context);
   const page = await context.newPage();
   const errors = [];
@@ -90,22 +91,39 @@ try {
   const heading = board.locator('h1');
   const rect = await heading.boundingBox();
   const sample = await page.screenshot({
-    clip: { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2), width: 1, height: 1 },
+    clip: {
+      x: Math.round(rect.x + rect.width / 2),
+      y: Math.round(rect.y + rect.height / 2),
+      width: 1,
+      height: 1,
+    },
     style: '.workspace-board h1 { visibility: hidden !important }',
   });
   const contrast = await heading.evaluate(async (el, png) => {
-    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))], {type: 'image/png'}));
+    const bitmap = await createImageBitmap(
+      new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], {
+        type: 'image/png',
+      }),
+    );
     const ctx = new OffscreenCanvas(1, 1).getContext('2d');
     ctx.drawImage(bitmap, 0, 0);
     bitmap.close();
-    const background = [...ctx.getImageData(0,0,1,1).data].slice(0,3);
-    const foreground = getComputedStyle(el).color.match(/[\d.]+/g).map(Number);
-    const luminance = rgb => rgb.map(v => v/255)
-      .map(v => v <= 0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4)
-      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const background = [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    const foreground = getComputedStyle(el)
+      .color.match(/[\d.]+/g)
+      .map(Number);
+    const luminance = (rgb) =>
+      rgb
+        .map((v) => v / 255)
+        .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
     const alpha = foreground[3] ?? 1;
-    const text = foreground.slice(0,3).map((v,i) => v*alpha + background[i]*(1-alpha));
-    const [dark, light] = [luminance(background), luminance(text)].sort((a,b) => a-b);
+    const text = foreground
+      .slice(0, 3)
+      .map((v, i) => v * alpha + background[i] * (1 - alpha));
+    const [dark, light] = [luminance(background), luminance(text)].sort(
+      (a, b) => a - b,
+    );
     return (light + 0.05) / (dark + 0.05);
   }, sample.toString('base64'));
   console.log('Workspace heading contrast on white wallpaper:', contrast);
@@ -125,7 +143,9 @@ try {
   await page.evaluate(
     () =>
       new Promise((resolve, reject) => {
-        const open = indexedDB.open('duoyu-account-' + localStorage.getItem('duoyu-sync-account'));
+        const open = indexedDB.open(
+          'duoyu-account-' + localStorage.getItem('duoyu-sync-account'),
+        );
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const db = open.result;

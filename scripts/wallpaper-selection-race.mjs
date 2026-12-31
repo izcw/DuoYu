@@ -1,40 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-function compile(source, bindings, exports) {
-  const code = ts
-    .transpileModule(source, {
-      compilerOptions: {
-        target: ts.ScriptTarget.ES2022,
-        module: ts.ModuleKind.ES2022,
-      },
-    })
-    .outputText.replace(/^import[\s\S]*?;\r?\n/gm, '')
-    .replace(/\bexport /g, '');
-  return new Function(
-    ...Object.keys(bindings),
-    code + '\nreturn {' + exports + '};',
-  )(...Object.values(bindings));
-}
-// Network image decoding and stale daily downloads are exercised in wallpaper-cache.mjs.
-const cloudSource = (
-  await readFile('src/features/desktop/CloudCatalog.vue', 'utf8')
-)
-  .match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  .replaceAll(
-    'import.meta.env.VITE_SYNC_URL',
-    JSON.stringify('https://sync.duoyu.link'),
-  );
+import { mountController } from './fixtures/react-mount.mjs';
 let finishSave;
-const cloud = compile(
-  cloudSource,
+const cloudApp = mountController(
+  'src/features/desktop/CloudCatalog.tsx',
+  'apply,busy,applying,progress,error',
+  { kind: 'wallpapers' },
   {
-    ref: (value) => ({ value }),
+    rpc: async () => ({ items: [] }),
     requireAccount: () => true,
-    watch: () => {},
-    onUnmounted: () => {},
-    defineProps: () => ({ kind: 'wallpapers' }),
-    defineEmits: () => () => {},
     useWallpaperSelection: () => ({ value: '' }),
     downloadWallpaper: async (_url, progress) => {
       progress({ loaded: 10, total: 10, complete: true });
@@ -45,8 +18,9 @@ const cloud = compile(
         finishSave = resolve;
       }),
   },
-  'apply,busy,applying,progress,error',
 );
+await new Promise((resolve) => setImmediate(resolve));
+const cloud = cloudApp.current;
 const saving = cloud.apply({
   id: 'test',
   payload: { url: 'https://sync.duoyu.link/catalog-assets/' + 'a'.repeat(64) },
@@ -62,18 +36,17 @@ assert.equal(cloud.progress.value, undefined);
 console.log(
   'PASS featured wallpaper saving clears its progress state after local persistence',
 );
-const previewSource = (
-  await readFile('src/features/wallpaper/MyWallpapers.vue', 'utf8')
-).match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1];
-let publish, dispose, resolveAsset;
+cloudApp.unmount();
+let publish, resolveAsset;
 const pendingAsset = new Promise((resolve) => {
   resolveAsset = resolve;
 });
 const liveUrls = new Set();
-const previewState = compile(
-  previewSource,
+const previewApp = mountController(
+  'src/features/wallpaper/MyWallpapers.tsx',
+  'previews',
+  {},
   {
-    ref: (value) => ({ value }),
     useWallpaperSelection: () => ({ value: 'daily' }),
     liveQuery: () => ({
       subscribe(fn) {
@@ -81,9 +54,7 @@ const previewState = compile(
         return { unsubscribe() {} };
       },
     }),
-    onUnmounted: (fn) => {
-      dispose = fn;
-    },
+
     getAsset: (key) =>
       key === 'slow' ? pendingAsset : Promise.reject(new Error('unavailable')),
     URL: {
@@ -96,8 +67,8 @@ const previewState = compile(
       },
     },
   },
-  'previews',
 );
+const previewState = previewApp.current;
 const previewUpdate = publish({
   store: { selection: 'cloud:store', blob: 'missing' },
   upload: { selection: 'upload', blob: 'slow' },
@@ -106,7 +77,7 @@ await new Promise((resolve) => setTimeout(resolve, 0));
 resolveAsset(new Blob(['preview']));
 await previewUpdate;
 assert.equal(previewState.previews.value.upload, 'blob:slow');
-dispose();
+previewApp.unmount();
 assert.equal(liveUrls.size, 0);
 console.log(
   'PASS one preview failure preserves its sibling and all object URLs are released',

@@ -7,10 +7,18 @@ import { startPeer } from './fixtures/peer-driver.mjs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import ts from 'typescript';
 import { createSyncTestPool } from './fixtures/sync-test-pool.mjs';
-import { createSyncServer, accountId } from '../../DuoYu-Backend/server/sync/src/http.mjs';
+import {
+  createSyncServer,
+  accountId,
+} from '../../DuoYu-Backend/server/sync/src/http.mjs';
 import { applyOperation as commitOperation } from '../../DuoYu-Backend/server/sync/src/store.mjs';
 const pool = createSyncTestPool();
-await pool.query(await readFile(new URL('../../DuoYu-Backend/server/sync/schema.sql', import.meta.url), 'utf8'));
+await pool.query(
+  await readFile(
+    new URL('../../DuoYu-Backend/server/sync/schema.sql', import.meta.url),
+    'utf8',
+  ),
+);
 const account = {
   issuer: 'https://identity.test',
   sub: randomUUID(),
@@ -21,7 +29,7 @@ const account = {
 const backend = { ...account, id: accountId(account.issuer, account.sub) };
 let rateClock = Date.now();
 const server = createSyncServer({
-  clock:()=>rateClock+=1000,
+  clock: () => (rateClock += 1000),
   pool,
   origins: [],
   authenticate: async () => backend,
@@ -62,6 +70,12 @@ if (!navigator.locks)
   });
 await mkdir('work/sync-integration', { recursive: true });
 const replacements = {
+  "'../../shared/base64'": "'./base64.mjs'",
+  "'./import-batches'": "'./import-batches.mjs'",
+  "'./portable-settings'": "'./portable-settings.mjs'",
+  "'../search/engines'": "'./engines.mjs'",
+  "'../library/grid-layout'": "'./grid-layout.mjs'",
+  "'./grid-config'": "'./grid-config.mjs'",
   "'../memo/markup'": "'./markup.mjs'",
   "'../library/grid-config'": "'./grid-config.mjs'",
   "'../wallpaper/desktops'": "'./desktops.mjs'",
@@ -89,9 +103,14 @@ for (const [name, path] of Object.entries({
   model: 'src/features/sync/model.ts',
   response: 'src/features/sync/response.ts',
   assets: 'src/features/sync/assets.ts',
+  base64: 'src/shared/base64.ts',
   conflicts: 'src/features/sync/conflicts.ts',
   markup: 'src/features/memo/markup.ts',
   importer: 'src/features/sync/import-json.ts',
+  'import-batches': 'src/features/sync/import-batches.ts',
+  'portable-settings': 'src/features/sync/portable-settings.ts',
+  engines: 'src/features/search/engines.ts',
+  'grid-layout': 'src/features/library/grid-layout.ts',
   'grid-config': 'src/features/library/grid-config.ts',
   database: 'src/shared/storage/database.ts',
   account: 'src/shared/storage/account.ts',
@@ -119,19 +138,43 @@ await writeFile(
 );
 const legacy = new Dexie('duoyu-account-' + data.get('duoyu-sync-account'));
 legacy.version(11).stores({
-  memos: 'id,layer', memoPages: 'id,order', syncOutbox: 'id,createdAt', syncMeta: 'id',
-  syncShadow: 'id', syncAssets: 'id', syncConflicts: 'id,createdAt', preferences: 'id',
-  wallpapers: 'id', shortcuts: 'id', widgetLayouts: 'id', tabCollections: 'id,spaceId,order,updatedAt',
-  workspaceSpaces: 'id,order', libraryPages: 'id,order', libraryItems: 'id,pageId,parent,order,updatedAt',
+  memos: 'id,layer',
+  memoPages: 'id,order',
+  syncOutbox: 'id,createdAt',
+  syncMeta: 'id',
+  syncShadow: 'id',
+  syncAssets: 'id',
+  syncConflicts: 'id,createdAt',
+  preferences: 'id',
+  wallpapers: 'id',
+  shortcuts: 'id',
+  widgetLayouts: 'id',
+  tabCollections: 'id,spaceId,order,updatedAt',
+  workspaceSpaces: 'id,order',
+  libraryPages: 'id,order',
+  libraryItems: 'id,pageId,parent,order,updatedAt',
 });
 const memoPage = { id: 'ideas', name: '灵感', icon: 'Notes', order: 0 };
 const legacyMemo = {
-  id: 'legacy-note', title: '旧标题', body: 'data:image/png;这是便签正文', color: 'sage',
-  x: -21, y: 220, width: 260, height: 212, layer: 2, archiveOrder: 0,
-  createdAt: 1, updatedAt: 2, archivedAt: null,
+  id: 'legacy-note',
+  title: '旧标题',
+  body: 'data:image/png;这是便签正文',
+  color: 'sage',
+  x: -21,
+  y: 220,
+  width: 260,
+  height: 212,
+  layer: 2,
+  archiveOrder: 0,
+  createdAt: 1,
+  updatedAt: 2,
+  archivedAt: null,
 };
 await legacy.memoPages.add(memoPage);
-await legacy.memos.bulkAdd([legacyMemo, { ...legacyMemo, id: 'group-note', pageId: memoPage.id, archivedAt: 3 }]);
+await legacy.memos.bulkAdd([
+  legacyMemo,
+  { ...legacyMemo, id: 'group-note', pageId: memoPage.id, archivedAt: 3 },
+]);
 legacy.close();
 const { database } = await import('../work/sync-integration/database.mjs');
 const client = await import('../work/sync-integration/client.mjs');
@@ -142,64 +185,123 @@ try {
   try {
     const first = await memoPeer.call('readMemos');
     assert.deepEqual(first.pages, [memoPage]);
-    assert.deepEqual(first.memos.find(n => n.id === legacyMemo.id), { ...legacyMemo, pageId: 'wall' });
-    assert.equal(first.memos.find(n => n.id === 'group-note').archivedAt, 3);
+    assert.deepEqual(
+      first.memos.find((n) => n.id === legacyMemo.id),
+      { ...legacyMemo, pageId: 'wall' },
+    );
+    assert.equal(first.memos.find((n) => n.id === 'group-note').archivedAt, 3);
     __syncTest.offline = true;
     const literal = 'duoyu-asset:' + 'f'.repeat(64);
     for (let i = 1; i <= 12; i++)
-      await database.memos.update(legacyMemo.id, { body: literal + i, html: '<b>' + literal + i + '</b>', updatedAt: 2 + i });
+      await database.memos.update(legacyMemo.id, {
+        body: literal + i,
+        html: '<b>' + literal + i + '</b>',
+        updatedAt: 2 + i,
+      });
     assert.equal(await database.syncOutbox.count(), 12);
     await client.syncNow();
     assert.equal(await database.syncOutbox.count(), 1);
     const before = (await database.syncMeta.get('cursor')).value;
     __syncTest.offline = false;
     await client.syncNow();
-    assert.equal(BigInt((await database.syncMeta.get('cursor')).value), BigInt(before) + 1n);
+    assert.equal(
+      BigInt((await database.syncMeta.get('cursor')).value),
+      BigInt(before) + 1n,
+    );
     await memoPeer.call('sync');
-    const changed = (await memoPeer.call('readMemos')).memos.find(n => n.id === legacyMemo.id);
+    const changed = (await memoPeer.call('readMemos')).memos.find(
+      (n) => n.id === legacyMemo.id,
+    );
     assert.equal(changed.body, literal + 12);
     assert.equal(changed.html, '<b>' + literal + '12</b>');
     const markdown = '# 设计评审\n\n- **本周**\n- `原样保存`';
-    await database.memos.update(legacyMemo.id, { title: '', body: markdown, html: undefined });
+    await database.memos.update(legacyMemo.id, {
+      title: '',
+      body: markdown,
+      html: undefined,
+    });
     await client.syncNow();
     await memoPeer.call('sync');
-    const converted = (await memoPeer.call('readMemos')).memos.find(n => n.id === legacyMemo.id);
+    const converted = (await memoPeer.call('readMemos')).memos.find(
+      (n) => n.id === legacyMemo.id,
+    );
     assert.equal(converted.body, markdown);
     assert.equal(converted.html, undefined);
     const reply = markdown + '\n\n> 第二台设备补充';
-    await memoPeer.call('editMemo', { memoId: legacyMemo.id, changes: { body: reply } });
+    await memoPeer.call('editMemo', {
+      memoId: legacyMemo.id,
+      changes: { body: reply },
+    });
     await memoPeer.call('sync');
     await client.syncNow();
     assert.equal((await database.memos.get(legacyMemo.id)).body, reply);
-    await memoPeer.call('editMemo', { memoId: 'group-note', changes: { archivedAt: null, color: 'lilac', x: 91, width: 312 } });
+    await memoPeer.call('editMemo', {
+      memoId: 'group-note',
+      changes: { archivedAt: null, color: 'lilac', x: 91, width: 312 },
+    });
     await memoPeer.call('sync');
     await client.syncNow();
     const restored = await database.memos.get('group-note');
-    assert.deepEqual([restored.archivedAt, restored.color, restored.pageId, restored.x, restored.width], [null, 'lilac', 'ideas', 91, 312]);
-    await database.memos.update('group-note', { html: '<b>格式版本</b>', body: '格式版本' });
+    assert.deepEqual(
+      [
+        restored.archivedAt,
+        restored.color,
+        restored.pageId,
+        restored.x,
+        restored.width,
+      ],
+      [null, 'lilac', 'ideas', 91, 312],
+    );
+    await database.memos.update('group-note', {
+      html: '<b>格式版本</b>',
+      body: '格式版本',
+    });
     await client.syncNow();
     await memoPeer.call('sync');
     await database.memos.update('group-note', { html: '<u>格式版本</u>' });
-    await memoPeer.call('editMemo', { memoId: 'group-note', changes: { html: '<b>另一版本</b>', body: '另一版本' } });
+    await memoPeer.call('editMemo', {
+      memoId: 'group-note',
+      changes: { html: '<b>另一版本</b>', body: '另一版本' },
+    });
     await memoPeer.call('sync');
     await client.syncNow();
-    const conflict = (await database.syncConflicts.toArray()).find(c => !c.resolvedAt);
+    const conflict = (await database.syncConflicts.toArray()).find(
+      (c) => !c.resolvedAt,
+    );
     assert.equal(conflict?.reason, 'field_conflict');
     assert.equal((await database.memos.get('group-note')).body, '另一版本');
-    const { retryConflict } = await import('../work/sync-integration/conflicts.mjs');
+    const { retryConflict } =
+      await import('../work/sync-integration/conflicts.mjs');
     await retryConflict(conflict.id);
     await memoPeer.call('sync');
-    const resolved = (await memoPeer.call('readMemos')).memos.find(n => n.id === 'group-note');
-    assert.deepEqual([resolved.body, resolved.html], ['格式版本', '<u>格式版本</u>']);
+    const resolved = (await memoPeer.call('readMemos')).memos.find(
+      (n) => n.id === 'group-note',
+    );
+    assert.deepEqual(
+      [resolved.body, resolved.html],
+      ['格式版本', '<u>格式版本</u>'],
+    );
     data.set('duoyu-sync-account', 'different-account');
-    await assert.rejects(database.memos.update(legacyMemo.id, { body: 'wrong owner' }), /账号|abort/i);
+    await assert.rejects(
+      database.memos.update(legacyMemo.id, { body: 'wrong owner' }),
+      /账号|abort/i,
+    );
     data.set('duoyu-sync-account', await client.accountKey(account));
     await database.memos.delete(legacyMemo.id);
     await client.syncNow();
     await memoPeer.call('sync');
-    assert.deepEqual((await memoPeer.call('readMemos')).memos.map(n => n.id), ['group-note']);
-    assert.equal((await database.syncConflicts.toArray()).filter(c => !c.resolvedAt).length, 0);
-    console.log('PASS memo v11 upgrade, pages, two-way Markdown sync, account guard, offline typing (12 edits → one revision), legacy rich text, archive restore and deletion');
+    assert.deepEqual(
+      (await memoPeer.call('readMemos')).memos.map((n) => n.id),
+      ['group-note'],
+    );
+    assert.equal(
+      (await database.syncConflicts.toArray()).filter((c) => !c.resolvedAt)
+        .length,
+      0,
+    );
+    console.log(
+      'PASS memo v11 upgrade, pages, two-way Markdown sync, account guard, offline typing (12 edits → one revision), legacy rich text, archive restore and deletion',
+    );
   } finally {
     await memoPeer.close();
   }
@@ -274,8 +376,15 @@ try {
   await database.libraryItems.update('i', { name: 'local-conflict' });
   await client.syncNow();
   assert.equal((await database.libraryItems.get('i')).name, 'cloud-wins');
-  assert.equal((await database.syncShadow.get('libraryItems:i')).payload.name, 'cloud-wins');
-  assert.equal((await database.syncConflicts.toArray()).filter(c => !c.resolvedAt).length, 1);
+  assert.equal(
+    (await database.syncShadow.get('libraryItems:i')).payload.name,
+    'cloud-wins',
+  );
+  assert.equal(
+    (await database.syncConflicts.toArray()).filter((c) => !c.resolvedAt)
+      .length,
+    1,
+  );
   await database.libraryItems.update('i', { name: 'uncertain' });
   __syncTest.drop = true;
   await client.syncNow();
@@ -338,8 +447,13 @@ try {
   await client.syncNow();
   assert.equal(await database.syncOutbox.count(), 0);
   assert.equal(await database.libraryItems.get(rejectedId), undefined);
-  assert((await database.syncConflicts.toArray()).some(c =>
-    c.operation.rows?.['libraryItems:' + rejectedId]?.value?.url === 'javascript:bad'));
+  assert(
+    (await database.syncConflicts.toArray()).some(
+      (c) =>
+        c.operation.rows?.['libraryItems:' + rejectedId]?.value?.url ===
+        'javascript:bad',
+    ),
+  );
   assert(await database.libraryItems.get('after-rejected'));
   assert(
     (await database.syncConflicts.toArray()).some((c) => c.state === 'blocked'),
@@ -355,39 +469,84 @@ try {
   assert(conflict);
   await resolution.retryConflict(conflict.id);
   assert((await database.syncConflicts.get(conflict.id)).resolvedAt);
-  const blocked = (await database.syncConflicts.toArray()).find(c => c.state === 'blocked' && !c.resolvedAt);
+  const blocked = (await database.syncConflicts.toArray()).find(
+    (c) => c.state === 'blocked' && !c.resolvedAt,
+  );
   assert(blocked);
   await resolution.discardConflict(blocked.id);
   assert((await database.syncConflicts.get(blocked.id)).resolvedAt);
-  assert.equal(await database.libraryItems.get(rejectedId), undefined, 'cloud choice must immediately remove a local-only rejected item without new cloud revisions');
-  assert.equal(await database.syncOutbox.count(), 0, 'applying cloud must not generate an upload');
-  console.log('PASS cloud choice immediately rematerializes local data without uploading rejected changes');
+  assert.equal(
+    await database.libraryItems.get(rejectedId),
+    undefined,
+    'cloud choice must immediately remove a local-only rejected item without new cloud revisions',
+  );
+  assert.equal(
+    await database.syncOutbox.count(),
+    0,
+    'applying cloud must not generate an upload',
+  );
+  console.log(
+    'PASS cloud choice immediately rematerializes local data without uploading rejected changes',
+  );
   const resolvedRecord = await database.syncConflicts.get(blocked.id);
-  await database.syncMeta.put({id:'conflictEpoch',value:'old-generation'});
-  await resolution.fetchRemoteConflicts(async()=>({conflicts:[{operation_id:blocked.id,created_at:new Date().toISOString(),resolved_at:null,detail:{code:'field_conflict',changes:[]}}]}));
-  assert.equal((await database.syncConflicts.get(blocked.id)).resolvedAt,resolvedRecord.resolvedAt,'stale server list must not resurrect an acknowledged conflict after epoch metadata changes');
+  await database.syncMeta.put({ id: 'conflictEpoch', value: 'old-generation' });
+  await resolution.fetchRemoteConflicts(async () => ({
+    conflicts: [
+      {
+        operation_id: blocked.id,
+        created_at: new Date().toISOString(),
+        resolved_at: null,
+        detail: { code: 'field_conflict', changes: [] },
+      },
+    ],
+  }));
+  assert.equal(
+    (await database.syncConflicts.get(blocked.id)).resolvedAt,
+    resolvedRecord.resolvedAt,
+    'stale server list must not resurrect an acknowledged conflict after epoch metadata changes',
+  );
   let idleWrites = 0;
-  const countWrite = () => { idleWrites++; };
+  const countWrite = () => {
+    idleWrites++;
+  };
   database.syncConflicts.hook('updating', countWrite);
   database.syncMeta.hook('updating', countWrite);
   try {
-    await resolution.fetchRemoteConflicts(async () => ({ conflicts: [{
-      operation_id: blocked.id, created_at: new Date(resolvedRecord.createdAt).toISOString(),
-      resolved_at: null, detail: { code: 'field_conflict', changes: [] },
-    }] }));
-    assert.equal(idleWrites, 0, 'unchanged conflict polling must leave IndexedDB observers idle');
+    await resolution.fetchRemoteConflicts(async () => ({
+      conflicts: [
+        {
+          operation_id: blocked.id,
+          created_at: new Date(resolvedRecord.createdAt).toISOString(),
+          resolved_at: null,
+          detail: { code: 'field_conflict', changes: [] },
+        },
+      ],
+    }));
+    assert.equal(
+      idleWrites,
+      0,
+      'unchanged conflict polling must leave IndexedDB observers idle',
+    );
   } finally {
     database.syncConflicts.hook('updating').unsubscribe(countWrite);
     database.syncMeta.hook('updating').unsubscribe(countWrite);
   }
   const accountStorageKey = data.get('duoyu-sync-account');
-  data.set('duoyu-sync-account','different-account');
+  data.set('duoyu-sync-account', 'different-account');
   let calledWrongAccount = false;
-  await assert.rejects(resolution.fetchRemoteConflicts(async()=>{calledWrongAccount=true;return {conflicts:[]};}),/账号/);
-  assert.equal(calledWrongAccount,false);
+  await assert.rejects(
+    resolution.fetchRemoteConflicts(async () => {
+      calledWrongAccount = true;
+      return { conflicts: [] };
+    }),
+    /账号/,
+  );
+  assert.equal(calledWrongAccount, false);
   await assert.rejects(resolution.retryConflict(blocked.id), /账号/);
-  data.set('duoyu-sync-account',accountStorageKey);
-  console.log('PASS resolved conflict persistence and switched-account isolation');
+  data.set('duoyu-sync-account', accountStorageKey);
+  console.log(
+    'PASS resolved conflict persistence and switched-account isolation',
+  );
   const pngSha = (await database.syncAssets.toArray())[0].id;
   await database.syncAssets.delete(pngSha);
   await applyOperation(pool, backend, {
@@ -425,13 +584,24 @@ try {
   assert((await database.wallpapers.get('daily')).blob instanceof Blob);
   // A pre-upgrade local intent or thumbnail must never originate a cloud edit.
   const owner = localStorage.getItem('duoyu-sync-account');
-  localStorage.setItem('account:'+owner+':duoyu-wallpaper-intent',JSON.stringify({selection:'daily'}));
+  localStorage.setItem(
+    'account:' + owner + ':duoyu-wallpaper-intent',
+    JSON.stringify({ selection: 'daily' }),
+  );
   await client.refreshSnapshot();
   await client.syncNow();
-  assert.equal(await database.syncOutbox.count(),0);
-  assert.equal((await database.syncShadow.get('wallpapers:daily')).payload.asset,'duoyu-asset:'+pngSha);
-  assert.notEqual((await database.preferences.get('wallpaperSelection'))?.value,'daily');
-  console.log('PASS stale local wallpaper intent cannot rewrite the cloud snapshot');
+  assert.equal(await database.syncOutbox.count(), 0);
+  assert.equal(
+    (await database.syncShadow.get('wallpapers:daily')).payload.asset,
+    'duoyu-asset:' + pngSha,
+  );
+  assert.notEqual(
+    (await database.preferences.get('wallpaperSelection'))?.value,
+    'daily',
+  );
+  console.log(
+    'PASS stale local wallpaper intent cannot rewrite the cloud snapshot',
+  );
 
   console.log(
     'PASS bad-operation quarantine, continuing uploads/downloads, timestamp, in-app conflict resolution, nonblocking image failure and retry',
@@ -458,18 +628,73 @@ try {
   const plan = await importer.planJsonImport(file);
   assert.equal(plan.tables.memos[0].pageId, plan.tables.memoPages[0].id);
   assert.notEqual(plan.tables.memoPages[0].id, memoPage.id);
-  await assert.rejects(importer.planJsonImport(JSON.stringify({
-    format: 'duoyu-backup', version: 1,
-    tables: { memos: Array.from({ length: 2001 }, (_, i) => ({...legacyMemo, id: String(i)})) },
-  })), /2000/);
+  await assert.rejects(
+    importer.planJsonImport(
+      JSON.stringify({
+        format: 'duoyu-backup',
+        version: 1,
+        tables: {
+          memos: Array.from({ length: 2001 }, (_, i) => ({
+            ...legacyMemo,
+            id: String(i),
+          })),
+        },
+      }),
+    ),
+    /2000/,
+  );
   assert.notEqual(plan.tables.libraryItems[0].id, item.id);
   assert.equal(plan.tables.preferences.length, 0);
   assert(!JSON.stringify(plan).includes('must-not-import'));
+  const withSettings = await importer.planJsonImport(file, true);
+  for (const [enabled, target] of [
+    [true, plan],
+    [false, withSettings],
+  ]) {
+    const hash = createHash('sha256')
+      .update(file + '\0' + enabled)
+      .digest('hex');
+    const id = 'import:' + hash;
+    // Old builds wrote just one timestamp, using a different key per option.
+    await database.syncMeta.put({ id, value: 1700000000000 });
+    await assert.rejects(importer.commitJsonImport(target), /已经导入/);
+    await database.syncMeta.delete(id);
+  }
+  assert.equal(await database.libraryItems.count(), countBefore);
   await importer.commitJsonImport(plan);
+  await assert.rejects(importer.commitJsonImport(withSettings), /已经导入/);
   await client.syncNow();
-  assert.equal((await database.syncShadow.get('memos:' + plan.tables.memos[0].id)).payload.body, legacyMemo.body);
+  assert.equal(
+    (await database.syncShadow.get('memos:' + plan.tables.memos[0].id)).payload
+      .body,
+    legacyMemo.body,
+  );
   assert.equal(await database.libraryItems.count(), countBefore + 1);
   await assert.rejects(importer.commitJsonImport(plan), /已经导入/);
+  const empty = JSON.stringify({
+    format: 'duoyu-backup',
+    version: 1,
+    tables: {},
+  });
+  const first = await importer.planJsonImport(empty);
+  const second = await importer.planJsonImport(empty, true);
+  await importer.commitJsonImport(first);
+  let receipt;
+  await assert.rejects(importer.commitJsonImport(second), (e) => {
+    receipt = e.receipt;
+    return e.name === 'DuplicateImport' && typeof receipt === 'string';
+  });
+  const attempts = await Promise.allSettled(
+    [first, second].map((p) => importer.commitJsonImport(p, receipt)),
+  );
+  assert.equal(attempts.filter((a) => a.status === 'fulfilled').length, 1);
+  assert.equal(
+    attempts.find((a) => a.status === 'rejected').reason.name,
+    'DuplicateImport',
+  );
+  console.log(
+    'PASS legacy and current import receipts protect both settings modes and stale repeat confirmations',
+  );
   await assert.rejects(importer.planJsonImport('{bad json'), /有效JSON/);
   await assert.rejects(
     importer.planJsonImport(
@@ -591,7 +816,11 @@ try {
           if (action === 'online') __syncTest.offline = false;
           if (action === 'add') await database.libraryItems.put(extra.item);
           if (action === 'sync') await client.syncNow();
-          return { items: await database.libraryItems.toArray(), state:client.syncState.value, pending:await database.syncOutbox.count() };
+          return {
+            items: await database.libraryItems.toArray(),
+            state: client.syncState.value,
+            pending: await database.syncOutbox.count(),
+          };
         },
       },
       ...peers,
@@ -624,7 +853,12 @@ try {
         for (const id of expected)
           assert(
             view.items.some((r) => r.id === id),
-            'Missing ' + id + ' state=' + JSON.stringify(view.state) + ' pending=' + view.pending,
+            'Missing ' +
+              id +
+              ' state=' +
+              JSON.stringify(view.state) +
+              ' pending=' +
+              view.pending,
           );
       }
     }
@@ -635,21 +869,40 @@ try {
     for (const peer of peers) await peer.close();
   }
 
-  const latestBackup = async () => (await client.rpc('/api/v1/sync/backups')).backups[0];
-  const probe = { ...item, id: randomUUID(), gridX: undefined, gridY: undefined, updatedAt: 1 };
+  const latestBackup = async () =>
+    (await client.rpc('/api/v1/sync/backups')).backups[0];
+  const probe = {
+    ...item,
+    id: randomUUID(),
+    gridX: undefined,
+    gridY: undefined,
+    updatedAt: 1,
+  };
   await database.libraryItems.put(probe);
   await client.syncNow();
   async function peerEdit(fields) {
     const row = await database.syncShadow.get('libraryItems:' + probe.id);
     return applyOperation(pool, backend, {
-      id: randomUUID(), deviceId: randomUUID(),
-      changes: [{ table: 'libraryItems', id: probe.id, base: row.payload,
-        value: { ...row.payload, ...fields }, revision: row.revision }],
+      id: randomUUID(),
+      deviceId: randomUUID(),
+      changes: [
+        {
+          table: 'libraryItems',
+          id: probe.id,
+          base: row.payload,
+          value: { ...row.payload, ...fields },
+          revision: row.revision,
+        },
+      ],
     });
   }
-  const beforeConflicts = () => database.syncConflicts.filter(c => !c.resolvedAt).count();
+  const beforeConflicts = () =>
+    database.syncConflicts.filter((c) => !c.resolvedAt).count();
   const baseline = await beforeConflicts();
-  await database.libraryItems.update(probe.id, { name: '共同结果', updatedAt: 2 });
+  await database.libraryItems.update(probe.id, {
+    name: '共同结果',
+    updatedAt: 2,
+  });
   await peerEdit({ name: '共同结果', updatedAt: 3 });
   await client.syncNow();
   assert.equal((await database.libraryItems.get(probe.id)).updatedAt, 3);
@@ -661,16 +914,29 @@ try {
   assert.equal(await beforeConflicts(), baseline + 1);
   await peerEdit({ name: '本地候选' });
   await client.syncNow();
-  assert.equal(await beforeConflicts(), baseline, 'a converged historical conflict must close on both devices');
-  // Hold the last pull of an automatic sync after the server has responded.
+  assert.equal(
+    await beforeConflicts(),
+    baseline,
+    'a converged historical conflict must close on both devices',
+  );
+  // Hold the only pull of an automatic sync after the server has responded.
   // A later manual sync must see a peer write made before the button press.
   const { browser } = await import('../work/sync-integration/browser.mjs');
   const send = browser.runtime.sendMessage;
-  const waiting = Promise.withResolvers(), release = Promise.withResolvers();
-  let responses = 0;
+  const waiting = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  let responses = 0,
+    conflictReads = 0,
+    manualPosts = 0;
   browser.runtime.sendMessage = async (request) => {
     const response = await send(request);
-    if (request.path?.startsWith('/api/v1/sync/changes?') && ++responses === 2) {
+    if (request.path === '/api/v1/sync/conflicts') conflictReads++;
+    if (request.path === '/api/v1/sync/backups' && request.method === 'POST')
+      manualPosts++;
+    if (
+      request.path?.startsWith('/api/v1/sync/changes?') &&
+      ++responses === 1
+    ) {
       waiting.resolve();
       await release.promise;
     }
@@ -679,15 +945,36 @@ try {
   const automatic = client.syncNow();
   try {
     await Promise.race([waiting.promise, automatic]);
-    assert.equal(responses, 2);
-    assert.equal((await peerEdit({ name: '手动同步前的修改' })).status, 'applied');
+    assert.equal(responses, 1);
+    assert.equal(
+      (await peerEdit({ name: '手动同步前的修改' })).status,
+      'applied',
+    );
     const manual = client.backupCloudNow();
+    const concurrent = client.backupCloudNow();
     // Wait for any previously issued outbox reads before releasing the old pull.
-    await database.transaction('rw', database.syncOutbox, () => database.syncOutbox.count());
+    await database.transaction('rw', database.syncOutbox, () =>
+      database.syncOutbox.count(),
+    );
     release.resolve();
-    await Promise.all([automatic, manual]);
-    assert.equal((await database.libraryItems.get(probe.id)).name, '手动同步前的修改');
-    console.log('PASS manual sync catches a remote edit after an in-flight automatic pull');
+    await Promise.all([automatic, manual, concurrent]);
+    assert.equal(
+      manualPosts,
+      1,
+      'concurrent manual requests should commit only one backup',
+    );
+    assert.equal(responses, 2, 'one idle pull and one fresh manual pull');
+    assert.equal(conflictReads, 2, 'one conflict read per idle round');
+    console.log(
+      'PASS two idle rounds used 2 pulls, 2 conflict reads, 1 coalesced backup',
+    );
+    assert.equal(
+      (await database.libraryItems.get(probe.id)).name,
+      '手动同步前的修改',
+    );
+    console.log(
+      'PASS manual sync catches a remote edit after an in-flight automatic pull',
+    );
   } finally {
     release.resolve();
     browser.runtime.sendMessage = send;
@@ -697,7 +984,11 @@ try {
   await peerEdit({ updatedAt: 4 });
   await client.syncNow();
   assert.equal(await database.libraryItems.get(probe.id), undefined);
-  assert.equal(await beforeConflicts(), baseline, 'timestamp-only drift must not block deletion');
+  assert.equal(
+    await beforeConflicts(),
+    baseline,
+    'timestamp-only drift must not block deletion',
+  );
   await client.syncNow();
   const previous = await latestBackup();
   await client.backupCloudNow();
@@ -706,18 +997,53 @@ try {
   const secondManual = await latestBackup();
   assert.notEqual(firstManual.id, previous?.id);
   assert.notEqual(secondManual.id, firstManual.id);
-  assert.equal(BigInt(secondManual.revision), BigInt(firstManual.revision) + 1n);
+  assert.equal(
+    BigInt(secondManual.revision),
+    BigInt(firstManual.revision) + 1n,
+  );
   assert.equal(secondManual.entity_count, firstManual.entity_count);
-  const spaceId = randomUUID(), collectionId = randomUUID(), linkId = randomUUID();
-  const legacyIcon = 'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22/%3E';
-  const legacyLink = { id: linkId, collectionId, title: 'original', url: 'https://example.test/legacy',
-    icon: legacyIcon, savedAt: 1, position: 0 };
-  const seedWorkspace = await applyOperation(pool, backend, { id: randomUUID(), deviceId: randomUUID(),
+  const spaceId = randomUUID(),
+    collectionId = randomUUID(),
+    linkId = randomUUID();
+  const legacyIcon =
+    'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22/%3E';
+  const legacyLink = {
+    id: linkId,
+    collectionId,
+    title: 'original',
+    url: 'https://example.test/legacy',
+    icon: legacyIcon,
+    savedAt: 1,
+    position: 0,
+  };
+  const seedWorkspace = await applyOperation(pool, backend, {
+    id: randomUUID(),
+    deviceId: randomUUID(),
     changes: [
-      ['workspaceSpaces', spaceId, { id: spaceId, name: 'legacy space', order: 0 }],
-      ['tabCollections', collectionId, { id: collectionId, spaceId, name: 'legacy collection', order: 0, updatedAt: 1 }],
+      [
+        'workspaceSpaces',
+        spaceId,
+        { id: spaceId, name: 'legacy space', order: 0 },
+      ],
+      [
+        'tabCollections',
+        collectionId,
+        {
+          id: collectionId,
+          spaceId,
+          name: 'legacy collection',
+          order: 0,
+          updatedAt: 1,
+        },
+      ],
       ['savedTabs', linkId, legacyLink],
-    ].map(([table, id, value]) => ({ table, id, base: null, value, revision: '0' })),
+    ].map(([table, id, value]) => ({
+      table,
+      id,
+      base: null,
+      value,
+      revision: '0',
+    })),
   });
   assert.equal(seedWorkspace.status, 'applied');
   await client.syncNow();
@@ -731,8 +1057,18 @@ try {
   await editLegacyTab({ title: 'draft' });
   await editLegacyTab({ title: 'final' });
   await client.syncNow();
-  const remoteEdit = await applyOperation(pool, backend, { id: randomUUID(), deviceId: randomUUID(),
-    changes: [{ table: 'savedTabs', id: linkId, base: legacyLink, value: { ...legacyLink, starred: true }, revision: seedWorkspace.revision }],
+  const remoteEdit = await applyOperation(pool, backend, {
+    id: randomUUID(),
+    deviceId: randomUUID(),
+    changes: [
+      {
+        table: 'savedTabs',
+        id: linkId,
+        base: legacyLink,
+        value: { ...legacyLink, starred: true },
+        revision: seedWorkspace.revision,
+      },
+    ],
   });
   assert.equal(remoteEdit.status, 'applied');
   __syncTest.offline = false;
@@ -744,24 +1080,50 @@ try {
   assert.equal(await beforeConflicts(), legacyBaseline);
   const cloudLink = await database.syncShadow.get('savedTabs:' + linkId);
   await editLegacyTab({ title: 'local choice' });
-  await applyOperation(pool, backend, { id: randomUUID(), deviceId: randomUUID(),
-    changes: [{ table: 'savedTabs', id: linkId, base: cloudLink.payload,
-      value: { ...cloudLink.payload, title: 'remote choice' }, revision: cloudLink.revision }],
+  await applyOperation(pool, backend, {
+    id: randomUUID(),
+    deviceId: randomUUID(),
+    changes: [
+      {
+        table: 'savedTabs',
+        id: linkId,
+        base: cloudLink.payload,
+        value: { ...cloudLink.payload, title: 'remote choice' },
+        revision: cloudLink.revision,
+      },
+    ],
   });
   await client.syncNow();
-  assert.equal((await database.tabCollections.get(collectionId)).tabs[0].title, 'remote choice');
-  const legacyConflict = (await database.syncConflicts.toArray()).find(c =>
-    !c.resolvedAt && resolution.conflictChanges(c).some(change => change.id === linkId));
+  assert.equal(
+    (await database.tabCollections.get(collectionId)).tabs[0].title,
+    'remote choice',
+  );
+  const legacyConflict = (await database.syncConflicts.toArray()).find(
+    (c) =>
+      !c.resolvedAt &&
+      resolution.conflictChanges(c).some((change) => change.id === linkId),
+  );
   assert.ok(legacyConflict);
   await resolution.retryConflict(legacyConflict.id);
-  assert.equal((await database.tabCollections.get(collectionId)).tabs[0].title, 'local choice');
+  assert.equal(
+    (await database.tabCollections.get(collectionId)).tabs[0].title,
+    'local choice',
+  );
   assert.equal(await beforeConflicts(), legacyBaseline);
   await database.tabCollections.delete(collectionId);
   await client.syncNow();
   assert.equal(await database.tabCollections.get(collectionId), undefined);
   assert.equal(await beforeConflicts(), legacyBaseline);
-  console.log('PASS legacy favicon: offline edits merge with a remote mark, explicit local choice and deletion synchronize');
-  console.log('PASS full client ↔ PostgreSQL: cloud-first projection, durable offline writes, retry and distinct manual backups without edits');
+  console.log(
+    'PASS legacy favicon: offline edits merge with a remote mark, explicit local choice and deletion synchronize',
+  );
+  const { verifyBackupSafety } = await import('./fixtures/backup-safety.mjs');
+  await verifyBackupSafety({ client, browser, database });
+  const { verifyImportBatches } = await import('./fixtures/import-batches.mjs');
+  await verifyImportBatches({ importer, client, database, browser });
+  console.log(
+    'PASS full client ↔ PostgreSQL: cloud-first projection, durable offline writes, retry and distinct manual backups without edits',
+  );
 } finally {
   client.stopCloud();
   await database.delete();
@@ -788,4 +1150,3 @@ async function applyOperation(pool, account, operation) {
   ).rows[0].epoch;
   return commitOperation(pool, account, { epoch, ...operation });
 }
-

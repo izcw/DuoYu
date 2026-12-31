@@ -64,7 +64,7 @@ globalThis.__auditDb = db;
 const originalAccount = 'data-audit-account';
 let account = originalAccount;
 globalThis.localStorage = {
-  getItem: (key) => key === 'duoyu-sync-account' ? account : null,
+  getItem: (key) => (key === 'duoyu-sync-account' ? account : null),
 };
 const { guardAccountWrites } = await import('../work/data-audit/account.mjs');
 guardAccountWrites(db);

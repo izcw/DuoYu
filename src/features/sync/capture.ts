@@ -11,8 +11,7 @@ export const SYNC_TABLES = [
   'memos',
 ];
 export type WorkspaceUndo =
-  | { collection: string; spaceId?: string }
-  | { tab: string; position: number };
+  { collection: string; spaceId?: string } | { tab: string; position: number };
 export interface CapturedOperation {
   id: string;
   createdAt: number;
@@ -23,6 +22,10 @@ export interface CapturedOperation {
   prepared?: unknown;
   resolutionOf?: string;
   workspaceUndo?: WorkspaceUndo;
+}
+const capturedByTransaction = new WeakMap<IDBTransaction, CapturedOperation>();
+export function capturedOperation(transaction: IDBTransaction) {
+  return capturedByTransaction.get(transaction);
 }
 export interface SyncConflict {
   id: string;
@@ -119,7 +122,10 @@ export function installSyncCapture(database: Dexie, enabled: boolean) {
           return {
             ...table,
             mutate(req) {
-              const tx = req.trans as IDBTransaction & { syncRemote?: boolean; workspaceUndo?: WorkspaceUndo };
+              const tx = req.trans as IDBTransaction & {
+                syncRemote?: boolean;
+                workspaceUndo?: WorkspaceUndo;
+              };
               if (tx.syncRemote) return table.mutate(req);
               let state = states.get(tx);
               if (!state) {
@@ -128,7 +134,9 @@ export function installSyncCapture(database: Dexie, enabled: boolean) {
                     id: crypto.randomUUID(),
                     createdAt: Date.now(),
                     rows: {},
-                    ...(tx.workspaceUndo && { workspaceUndo: tx.workspaceUndo }),
+                    ...(tx.workspaceUndo && {
+                      workspaceUndo: tx.workspaceUndo,
+                    }),
                   },
                   tail: Promise.resolve(),
                 };
@@ -146,6 +154,7 @@ export function installSyncCapture(database: Dexie, enabled: boolean) {
                   );
                 });
                 states.set(tx, state);
+                capturedByTransaction.set(tx, state.op);
                 tx.addEventListener('complete', () => {
                   if (Object.keys(state!.op.rows).length)
                     globalThis.dispatchEvent?.(new Event('duoyu-local-write'));

@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
-import { computed, ref } from 'vue';
+import { createRequire } from 'node:module';
+const { computed, ref } = createRequire(idRoot + 'admin/package.json')('vue');
 
 async function controls(file, expose) {
   const source = await readFile(
@@ -185,6 +186,8 @@ test('logout clears account and legacy credentials while preserving origin prefe
   let destination;
   const errors = [];
   const bindings = {
+    ref,
+    signOutNotice: () => '',
     useUserStore: () => ({}),
     useRouter: () => ({}),
     api: async () => {},
@@ -195,12 +198,24 @@ test('logout clears account and legacy credentials while preserving origin prefe
     StorageConfig: config,
     window: {
       location: {
-        assign(url) {
+        replace(url) {
           destination = url;
         },
       },
     },
   };
+  const session = await readFile(
+    idRoot + 'admin/src/utils/browser-session.ts',
+    'utf8',
+  );
+  const sessionJS = ts.transpileModule(
+    session.replace(/^import .*$/gm, '').replace(/^export /gm, ''),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
+  ).outputText;
+  bindings.finishSignOut = new Function(
+    ...Object.keys(bindings),
+    sessionJS + '\nreturn finishSignOut',
+  )(...Object.values(bindings));
   const command = new Function(
     ...Object.keys(bindings),
     js + '\nreturn command',

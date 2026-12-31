@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { verifyPageIcons } from './fixtures/folded-page-icons.mjs';
 
 // Exercise the installed build offline. auth-isolated --page-icons also runs
@@ -11,15 +11,10 @@ const extension = path.resolve(
   process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
 );
 const profile = await mkdtemp(path.resolve('work/icon-picker-'));
-const context = await chromium.launchPersistentContext(profile, {
-  channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
+const context = await launchExtension(profile, {
   headless: true,
   viewport: { width: 390, height: 780 },
-  ignoreDefaultArgs: ['--disable-extensions'],
-  args: [
-    '--load-extension=' + extension,
-    '--disable-extensions-except=' + extension,
-  ],
+  extension,
 });
 try {
   const worker =

@@ -1,0 +1,118 @@
+.desktop-menu {
+  position: fixed;
+  z-index: 10;
+  inset: 0 auto 0 0;
+  width: var(--desktop-menu-width, 107px);
+  padding: 0 5px 0 17px;
+  display: flex;
+  align-items: center;
+  border-radius: 24px;
+}
+.desktop-menu:has(.library-page-menu) {
+  --menu-inset: 17px;
+}
+.desktop-menu > .library-page-menu {
+  flex: 0 0 calc(var(--desktop-menu-width) - var(--menu-inset) - 5px);
+}
+.desktop-menu:not(.is-hovered) > .library-page-menu {
+  transition-duration: 180ms, 220ms;
+}
+.desktop-menu > nav {
+  --menu-row-gap: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--menu-row-gap);
+  width: 100%;
+  padding: 10px 0;
+  opacity: 0;
+  transform: translateX(-100px);
+  pointer-events: none;
+  transition:
+    opacity 180ms ease,
+    transform 260ms var(--motion-enter);
+}
+.desktop-menu.is-hovered > nav {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+.library-page-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--menu-row-gap);
+}
+.desktop-menu > nav > * {
+  flex-shrink: 0;
+}
+.desktop-menu > nav > .library-page-list[data-sort-scroll] {
+  min-height: 0;
+  flex-shrink: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.library-page-list:empty {
+  display: none;
+}
+.library-page-row {
+  position: relative;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.library-page-row.is-dragging {
+  opacity: 0;
+}
+.side-menu-add {
+  width: 100%;
+  padding: 8px 3px;
+  display: grid;
+  place-items: center;
+  color: inherit;
+}
+.desktop-menu:not(.is-hovered) {
+  width: 12px;
+  padding: 0;
+}
+.desktop-menu:not(.is-hovered):has(.library-page-menu) {
+  padding-left: var(--menu-inset);
+  width: var(--menu-inset);
+}
+@media (max-width: 699px) {
+  .desktop-menu:has(.library-page-menu) {
+    --menu-inset: 6px;
+  }
+  .desktop-menu {
+    inset-block: 36px 130px;
+    width: 54px;
+    padding: 0 2px 0 6px;
+  }
+  .desktop-menu > .side-menu {
+    max-height: 100%;
+    overscroll-behavior: contain;
+  }
+}
+@media (max-height: 480px) {
+  .desktop-menu > nav {
+    --menu-row-gap: 2px;
+    padding-block: 2px;
+    max-height: 100%;
+  }
+  .desktop-menu .side-menu-choice {
+    min-height: 48px;
+    padding-block: 2px;
+    gap: 2px;
+  }
+  .desktop-menu:has(.library-page-menu) {
+    inset-block: 6px 68px;
+  }
+}
+@media (max-width: 699px) and (max-height: 480px) {
+  .desktop-menu,
+  .desktop-menu:has(.library-page-menu) {
+    inset-block: 6px 94px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-menu > nav {
+    transition: none;
+  }
+}

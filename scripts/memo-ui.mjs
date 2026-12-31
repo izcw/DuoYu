@@ -1,4 +1,5 @@
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
@@ -9,34 +10,18 @@ const extension = path.resolve(
   process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
 );
 const channel = process.env.TEST_BROWSER_CHANNEL || 'msedge';
-const context = await chromium.launchPersistentContext(
-  path.join(evidence, 'profile'),
-  {
-    channel,
-    headless: true,
-    colorScheme: 'light',
-    viewport: { width: 1440, height: 900 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args:
-      channel === 'chrome'
-        ? ['--enable-unsafe-extension-debugging']
-        : [
-            `--load-extension=${extension}`,
-            `--disable-extensions-except=${extension}`,
-          ],
-  },
-);
+const context = await launchExtension(path.join(evidence, 'profile'), {
+  channel,
+  headless: true,
+  colorScheme: 'light',
+  viewport: { width: 1440, height: 900 },
+  extension,
+});
 try {
-  let id;
-  if (channel === 'chrome') {
-    const cdp = await context.browser().newBrowserCDPSession();
-    id = (await cdp.send('Extensions.loadUnpacked', { path: extension })).id;
-    await cdp.detach();
-  }
   const worker =
     context.serviceWorkers()[0] ||
     (await context.waitForEvent('serviceworker'));
-  id ||= new URL(worker.url()).host;
+  const id = new URL(worker.url()).host;
   await context.route(/^https?:/, (route) => route.abort());
   let wallpaperOnline = false;
   await context.route('https://api.bimg.cc/today?*', (route) => {
@@ -101,7 +86,19 @@ try {
   await open();
   const board = page.locator('.memo-board');
   const expectWallpaper = async () => {
-    await expect(page.locator('.wallpaper > img.loaded')).toBeVisible();
+    const image = page.locator('.wallpaper > img.loaded');
+    await expect(image).toBeVisible();
+    // A decoded image can still be composited under the outgoing desktop
+    // during the opacity transition. Measure the settled wall in both frames.
+    await expect(page.locator('.workspace-overlay')).toHaveCSS('opacity', '1');
+    await expect(page.locator('.newtab')).toHaveCSS('opacity', '0');
+    await image.evaluate(async (el) => {
+      await el.decode();
+      await document.fonts.ready;
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    });
     for (const surface of [
       page.locator('.workspace-overlay'),
       board.locator('.memo-main'),
@@ -162,6 +159,11 @@ try {
         };
       },
       [visible.toString('base64'), wallpaper.toString('base64')],
+    );
+    console.log(
+      'Wallpaper pixels',
+      page.viewportSize().width,
+      JSON.stringify(drift),
     );
     assert.ok(
       drift.max <= 1 && drift.mean < 0.1,
@@ -449,6 +451,15 @@ try {
   await expectSearchToolbar();
   await cardAction(card, '删除');
   const confirm = page.getByRole('dialog', { name: '删除便签？' });
+  await expect(confirm.getByRole('button', { name: '取消' })).toBeFocused();
+  await expect(confirm.locator('button[data-glass-host]')).toHaveCount(2);
+  await page.screenshot({
+    path:
+      'work/visual-parity/dialogs-' +
+      (process.env.TEST_RENDERER || 'default') +
+      '/memo.png',
+    animations: 'disabled',
+  });
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(card).toHaveCount(1);
   await cardAction(card, '删除');
@@ -737,7 +748,9 @@ try {
   const settings = page.getByRole('dialog', { name: '设置' });
   await settings.getByRole('button', { name: '立即同步' }).click();
   await expect(
-    settings.getByRole('region', { name: '云同步' }).getByRole('status'),
+    settings
+      .getByRole('region', { name: '云同步' })
+      .getByRole('status', { name: '同步状态' }),
   ).toHaveText('有更改待处理');
   await settings.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(settings).toHaveCount(0);

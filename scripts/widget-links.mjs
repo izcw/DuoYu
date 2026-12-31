@@ -1,156 +1,172 @@
+// The old 2x4 standalone cards are now folder previews. Verify the same
+// layout and moves plus overflow in the active paginated folder, not a cap
+// on the number of saved items.
+import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
-import { chromium, expect } from '@playwright/test';
-import { mkdtemp } from 'node:fs/promises';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-const ext = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
-  await mkdtemp(path.resolve('work/widget-links-')),
-  {
-    channel: 'msedge',
-    headless: true,
-    hasTouch: true,
-    viewport: { width: 1440, height: 900 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [`--load-extension=${ext}`, `--disable-extensions-except=${ext}`],
-  },
+const ext = path.resolve(
+  process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
 );
-try {
-  await context.route('https://api.bimg.cc/**', (r) => r.abort());
-  const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('chrome://newtab');
-  await page.locator('.widget-link').first().waitFor();
-  await page.waitForTimeout(500);
-  const links = (group) =>
-    page
-      .locator(`[data-link-group=${group}] [data-link-id]`)
-      .evaluateAll((es) => es.map((e) => e.dataset.linkId));
-  const move = async (id, group, index) => {
-    const a = await page.locator(`[data-link-id=${id}]`).boundingBox();
-    const b = await page
-      .locator(`[data-link-group=${group}] [data-link-slot="${index}"]`)
-      .boundingBox();
-    await page.mouse.move(a.x + a.width / 2, a.y + 16);
-    await page.mouse.down();
-    await page.mouse.move(b.x + b.width / 2, b.y + 18, { steps: 12 });
-    // Verify reflow happens while still holding the pointer.
-    await page.waitForTimeout(220);
-    const targetIds = await links(group);
-    if (targetIds.length < 8 || targetIds.includes(id)) {
-      assert.equal(targetIds[Math.min(index, targetIds.length - 1)], id);
-    }
-    await expect(page.locator('.is-drop-target')).toHaveCount(0);
-    await page.mouse.up();
-    await page.waitForTimeout(450);
-  };
-  for (const group of ['widget-1', 'widget-2', 'widget-3']) {
-    const slots = page.locator(`[data-link-group=${group}] [data-link-slot]`);
-    await expect(slots).toHaveCount(8);
-    const boxes = await slots.evaluateAll((es) =>
-      es.map((e) => {
-        const r = e.getBoundingClientRect();
-        return { x: r.x, y: r.y };
-      }),
+const folder = path.resolve('work/visual-parity/folder-transfer');
+await mkdir(folder, { recursive: true });
+const context = await launchExtension('', {
+  headless: true,
+  hasTouch: true,
+  viewport: { width: 1440, height: 900 },
+  extension: ext,
+});
+const page = await context.newPage();
+const errors = [];
+page.on('pageerror', (error) => errors.push(error.message));
+const group = (n) =>
+  page.locator('[data-folder-preview="home-widget-' + n + '"]');
+const icon = (id) =>
+  page.locator('.preview-icons [data-folder-item="home-' + id + '"]');
+const ids = async (n) =>
+  group(n)
+    .locator('[data-folder-item]')
+    .evaluateAll((nodes) =>
+      nodes.map((node) => node.dataset.folderItem.slice(5)),
     );
-    assert.equal(new Set(boxes.map((b) => b.x)).size, 4);
-    assert.equal(new Set(boxes.map((b) => b.y)).size, 2);
+const snapshot = async (name) =>
+  page.screenshot({
+    path: path.join(folder, name + '.png'),
+    animations: 'disabled',
+  });
+async function drag(id, n, slot, interruption) {
+  const start = icon(id);
+  await start.hover();
+  const target = group(n);
+  const same = await target
+    .locator('[data-folder-item="home-' + id + '"]')
+    .count();
+  const bounds = await target.boundingBox();
+  const end = [
+    bounds.x + (((slot % 4) + 0.5) * bounds.width) / 4,
+    bounds.y + ((Math.floor(slot / 4) + 0.5) * bounds.height) / 2,
+  ];
+  await page.mouse.down();
+  await page.mouse.move(...end, { steps: 16 });
+  if (!same) {
+    const ghost = page.locator('.desktop-transfer-preview');
+    await expect(ghost).toBeVisible();
+    const box = await ghost.boundingBox();
+    assert.ok(
+      Math.abs(box.x + box.width / 2 - end[0]) < 2 &&
+        Math.abs(box.y + box.height / 2 - end[1]) < 2,
+      'The dragged icon must stay under the pointer',
+    );
+    await expect(target.locator('.folder-slot')).toBeVisible();
+    await expect(target.locator('.folder-slot')).toHaveCSS(
+      'grid-column-start',
+      String((slot % 4) + 1),
+    );
+  } else await expect.poll(async () => (await ids(n))[slot]).toBe(id);
+  if (id === 'chatgpt' && n === 2 && !interruption) await snapshot('during');
+  if (interruption === 'Escape') await page.keyboard.press(interruption);
+  else if (interruption)
+    await page.evaluate(
+      (type) => window.dispatchEvent(new Event(type)),
+      interruption,
+    );
+  await page.mouse.up();
+  await expect(page.locator('.folder-slot,.drag-landing-preview')).toHaveCount(
+    0,
+  );
+  if (!interruption)
+    await expect.poll(async () => (await ids(n))[slot]).toBe(id);
+}
+try {
+  await context.route(/^https?:/, (route) => route.abort());
+  await prepareEditableDesktop(context);
+  await page.goto(
+    'chrome-extension://' +
+      new URL(context.serviceWorkers()[0].url()).host +
+      '/newtab.html',
+  );
+  await expect(icon('chatgpt')).toBeVisible();
+  const pageCount = context.pages().length;
+  for (const n of [1, 2, 3]) {
+    const shape = await group(n).evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [
+        style.gridTemplateColumns.split(' ').length,
+        style.gridTemplateRows.split(' ').length,
+      ];
+    });
+    assert.deepEqual(shape, [4, 2]);
   }
-  const desktop = page.locator('.desktop-pages');
-  const homeY = (await page.locator('.bottom-widgets').boundingBox()).y;
+  const desktop = page.locator('main[data-desktop-page]');
   await page.mouse.move(1200, 450);
   await page.mouse.wheel(0, 160);
   await expect(desktop).toHaveAttribute('data-desktop-page', '1');
-  await page.waitForTimeout(700);
-  assert((await page.locator('.bottom-widgets').boundingBox()).y < homeY - 80);
   await expect(
     page.getByRole('navigation', { name: '收藏页面' }),
-  ).toHaveAttribute('aria-hidden', 'false');
-  await page.screenshot({ path: 'work/desktop-second-page.png' });
+  ).toBeVisible();
+  await page.waitForTimeout(700);
   await page.mouse.wheel(0, -160);
   await expect(desktop).toHaveAttribute('data-desktop-page', '0');
-  await page.waitForTimeout(700);
-  const pageCount = context.pages().length;
-  await move('chatgpt', 'widget-1', 2);
-  assert.deepEqual(await links('widget-1'), ['deepseek', 'claude', 'chatgpt']);
-  await move('chatgpt', 'widget-2', 1);
-  assert.deepEqual(await links('widget-1'), ['deepseek', 'claude']);
-  assert.deepEqual(await links('widget-2'), [
-    'bilibili',
-    'chatgpt',
-    'xiaohongshu',
-    'music',
-  ]);
-  assert.equal(context.pages().length, pageCount);
-  const savedOrder = await page
-    .locator('[data-link-id]')
-    .evaluateAll((es) => es.map((e) => e.dataset.linkId));
-  await page.addInitScript(() => {
-    window.__firstLayout = [];
-    const observer = new MutationObserver(() => {
-      const links = [...document.querySelectorAll('[data-link-id]')].map(
-        (el) => el.dataset.linkId,
-      );
-      if (links.length && !window.__firstLayout.length)
-        window.__firstLayout = links;
-    });
-    observer.observe(document, { childList: true, subtree: true });
-  });
+  await group(1).scrollIntoViewIfNeeded();
+  await drag('chatgpt', 1, 2);
+  assert.deepEqual(await ids(1), ['deepseek', 'claude', 'chatgpt']);
+  for (const kind of ['Escape', 'blur', 'pointercancel']) {
+    await drag('chatgpt', 2, 1, kind);
+    assert.deepEqual(await ids(2), ['bilibili', 'xiaohongshu', 'music']);
+    assert.deepEqual(await ids(1), ['deepseek', 'claude', 'chatgpt']);
+  }
+  await drag('chatgpt', 2, 1);
+  await expect.poll(() => ids(1)).toEqual(['deepseek', 'claude']);
+  const moved = ['bilibili', 'chatgpt', 'xiaohongshu', 'music'];
+  assert.deepEqual(await ids(2), moved);
+  await snapshot('moved');
   await page.reload();
-  await page.waitForTimeout(600);
+  await expect.poll(() => ids(2)).toEqual(moved);
+  assert.equal(context.pages().length, pageCount);
+  console.log(
+    'PASS 4x2 preview, wheel paging, in-folder reorder, cross-folder insert, three cancellation paths, reload',
+  );
+  for (const [i, id] of [
+    'deepseek',
+    'claude',
+    'github',
+    'deepl',
+    'mail',
+  ].entries()) {
+    await drag(id, 2, Math.min(i + 4, 7));
+  }
+  await expect(group(2)).toHaveAttribute('data-count', '9');
+  await expect(group(1)).toHaveAttribute('data-count', '0');
+  await expect(group(3)).toHaveAttribute('data-count', '0');
+  await page.reload();
+  await expect(group(2)).toHaveAttribute('data-count', '9');
+  await page
+    .getByRole('button', { name: '展开 休闲娱乐', exact: true })
+    .click();
+  const items = page.locator('.folder-dialog [data-folder-item]');
+  await expect(items).toHaveCount(9);
+  const all = await items.evaluateAll((nodes) =>
+    nodes.map((node) => node.dataset.folderItem.slice(5)),
+  );
   assert.deepEqual(
-    await page.evaluate(() => window.__firstLayout),
-    savedOrder,
-    'First rendered layout must already match saved order',
+    all.sort(),
+    [...moved, 'deepseek', 'claude', 'github', 'deepl', 'mail'].sort(),
   );
-  const overflow = await page.locator('.widget-card').evaluateAll((es) =>
-    es.map((el) => ({
-      x: getComputedStyle(el).overflowX,
-      y: getComputedStyle(el).overflowY,
-    })),
-  );
-  assert(
-    overflow.every((style) => style.x === 'hidden' && style.y === 'hidden'),
-  );
-  console.log(
-    'PASS first render uses saved order without default-order flash; card scrollbars disabled',
-  );
-
-  assert.deepEqual(await links('widget-2'), [
-    'bilibili',
-    'chatgpt',
-    'xiaohongshu',
-    'music',
-  ]);
-  console.log(
-    'PASS 2x4 slots, reorder, cross-card transfer, no accidental navigation, persistence',
-  );
-  for (const id of ['deepseek', 'claude', 'github', 'deepl'])
-    await move(id, 'widget-2', 7);
-  assert.equal((await links('widget-2')).length, 8);
-  await move('mail', 'widget-2', 7);
-  assert.deepEqual(await links('widget-3'), ['mail']);
-  await expect(page.locator('.widget-layout-notice')).toContainText(
-    '最多放置 8',
-  );
-  const all = await page
-    .locator('[data-link-id]')
-    .evaluateAll((es) => es.map((e) => e.dataset.linkId));
-  assert.equal(new Set(all).size, 9);
-  assert.equal(all.length, 9);
-  const a = await page.locator('[data-link-id=mail]').boundingBox();
-  await page.mouse.move(a.x + 10, a.y + 10);
-  await page.mouse.down();
-  await page.mouse.move(600, 500, { steps: 8 });
+  await snapshot('overflow');
   await page.keyboard.press('Escape');
-  await page.mouse.up();
-  assert.deepEqual(await links('widget-3'), ['mail']);
-  await expect(page.locator('.widget-link-drag-preview')).toHaveCount(0);
-  await page.screenshot({ path: 'work/widget-links-layout.png' });
+  await expect(page.locator('.folder-dialog')).toHaveCount(0);
+  await drag('chatgpt', 1, 0);
+  await expect(group(2)).toHaveAttribute('data-count', '8');
+  assert.equal(context.pages().length, pageCount);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS full-card rejection, empty-card support, no duplicates/loss, Escape cancellation',
+    'PASS saved all nine links in a full preview, verified unique IDs in the folder and moved back into an empty folder',
   );
+} catch (error) {
+  await snapshot('failure').catch(() => {});
+  throw error;
 } finally {
   await context.close();
 }

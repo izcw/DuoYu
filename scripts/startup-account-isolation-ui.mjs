@@ -1,4 +1,5 @@
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp } from 'node:fs/promises';
@@ -8,16 +9,11 @@ await mkdir('work', { recursive: true });
 const extension = path.resolve(
   process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
 );
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/startup-isolation-')),
   {
-    channel: process.env.TEST_BROWSER_CHANNEL || 'msedge',
     headless: true,
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-    ],
+    extension,
   },
 );
 context.setDefaultTimeout(10000);

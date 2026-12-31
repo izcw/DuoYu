@@ -48,7 +48,7 @@ export async function reviewIdentityPages({
     ['manage/health', '运行状态'],
   ];
   try {
-    await reviewRouteAccess({context,origin,evidence});
+    await reviewRouteAccess({ context, origin, evidence });
     await reviewAdminBoundaries({
       context,
       origin,
@@ -68,7 +68,10 @@ export async function reviewIdentityPages({
         await expect(page.locator('.el-loading-mask:visible')).toHaveCount(0);
         if (width === 1440 && route === pages[0][0]) {
           const header = page.locator('#app-header');
-          const search = header.getByRole('button', { name: '搜索', exact:true });
+          const search = header.getByRole('button', {
+            name: '搜索',
+            exact: true,
+          });
           await expect(search).toBeVisible();
           await search.focus();
           await page.keyboard.press('Enter');

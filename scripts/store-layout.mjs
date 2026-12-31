@@ -1,22 +1,18 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdtemp, mkdir } from 'node:fs/promises';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { expectStoreColumns, openGridMenu } from './ui-helpers.mjs';
 await mkdir('work', { recursive: true });
 const extension = path.resolve('.output/chrome-mv3');
-const context = await chromium.launchPersistentContext(
+const context = await launchExtension(
   await mkdtemp(path.resolve('work/grid-')),
   {
-    channel: 'msedge',
     headless: true,
     viewport: { width: 1920, height: 1800 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args: [
-      `--load-extension=${extension}`,
-      `--disable-extensions-except=${extension}`,
-      '--enable-unsafe-swiftshader',
-    ],
+    extension,
+    args: ['--enable-unsafe-swiftshader'],
   },
 );
 try {
@@ -52,7 +48,7 @@ try {
   const fixedBox = await widgets.boundingBox();
   assert.equal(fixedBox.width, 1160);
   assert.equal(fixedBox.height, 760);
-  await widgets.getByRole('button', { name: '效率工具', exact: true }).click();
+  await widgets.getByRole('radio', { name: '效率工具', exact: true }).click();
   await expect(widgets.locator('.store-content')).toContainText('便签');
   await expect(widgets.locator('.store-content')).not.toContainText('天气');
   await page.keyboard.press('Escape');
@@ -71,7 +67,7 @@ try {
     /api.bimg.cc\/today/,
   );
   await wallpapers
-    .getByRole('button', { name: '我的壁纸', exact: true })
+    .getByRole('radio', { name: '我的壁纸', exact: true })
     .click();
   await expect(wallpapers.locator('input[type="file"]')).toBeHidden();
   await expect(

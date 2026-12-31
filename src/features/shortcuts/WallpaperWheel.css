@@ -1,0 +1,15 @@
+.shortcut-notice {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483002;
+  padding: 10px 16px;
+  border-radius: 8px;
+  color: #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wallpaper-wheel * {
+    transition: none !important;
+  }
+}

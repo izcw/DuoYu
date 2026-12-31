@@ -1,0 +1,20 @@
+.confirm-body p {
+  margin: 0 0 16px;
+  color: var(--theme-text);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.confirm-body [role='alert'] {
+  color: var(--theme-danger, #c63623);
+}
+
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding-top: 6px;
+}

@@ -1,0 +1,10 @@
+.memo-distant-card {
+  padding: 0;
+  background: var(--paper);
+  box-shadow: none;
+  cursor: zoom-in;
+}
+.memo-distant-card:is(:focus-visible, .is-selected) {
+  outline: calc(2px / var(--memo-camera-scale)) solid currentColor;
+  outline-offset: calc(1px / var(--memo-camera-scale));
+}

@@ -1,10 +1,11 @@
 import { restoreDesktop } from '../wallpaper/desktops';
-import { ref } from 'vue';
+import { signal } from '@preact/signals-react';
 import Dexie from 'dexie';
 import { browser } from 'wxt/browser';
 import { database } from '../../shared/storage/database';
 import {
   ACCOUNT_STORAGE_KEY,
+  accountKey,
   activeAccountKey,
   assertCurrentPageAccount,
   pageAccountKey,
@@ -34,7 +35,8 @@ import {
   type Row,
   type Change,
 } from './model';
-export const syncState = ref({
+export { accountKey };
+export const syncState = signal({
   status: '未登录',
   pending: 0,
   conflicts: 0,
@@ -43,7 +45,19 @@ export const syncState = ref({
   lastSyncedAt: 0,
   assetError: '',
 });
+function updateSync(patch: Partial<typeof syncState.value>) {
+  syncState.value = { ...syncState.peek(), ...patch };
+}
+let detachCloud: (() => void) | undefined;
+let initialization: Promise<boolean> | undefined;
+let lastPrune = 0;
+let writingBackup: Promise<void> | undefined;
 export function stopCloud() {
+  detachCloud?.();
+  detachCloud = undefined;
+  initialization = undefined;
+  writingBackup = undefined;
+  retry = retryAfter = 0;
   accountSelection++;
   generation++;
   account = null;
@@ -57,14 +71,16 @@ let retryAfter = 0;
 let generation = 0;
 let accountSelection = 0;
 let running: Promise<unknown> | undefined;
-export async function accountKey(a: Account) {
-  const bytes = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(a.issuer + '\0' + a.sub),
-  );
-  return [...new Uint8Array(bytes)]
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+let passive = false;
+const pollMs = 30000;
+function requireSession(owner: string, expectedGeneration: number) {
+  if (
+    !account ||
+    owner !== activeAccountKey() ||
+    switched() ||
+    generation !== expectedGeneration
+  )
+    throw Error('账号已切换，请在当前账号重新操作');
 }
 function switched() {
   return activeAccountKey() !== pageAccountKey;
@@ -129,23 +145,74 @@ export async function applyRemote(
   if (!pageAccountKey || switched()) throw Error('账号已切换');
   await waitForInteraction();
   assertCurrentPageAccount();
-  const existing = full ? [] : await database.syncShadow.toArray();
-  const next = new Map<string, Entity>(
-    existing.map((r) => [
-      r.id,
-      {
-        table: r.table,
-        id: r.entityId,
-        payload: r.payload as Row,
-        deleted: r.deleted,
-        revision: r.revision,
-      },
-    ]),
-  );
+  const refreshAll =
+    full ||
+    !updates.length ||
+    !(await database.syncMeta.get('cloudProjectionVersion'))?.value;
+  // A flat entity is itself the complete new record. Collections and wheels
+  // also need their unchanged children, so read those two families together.
+  const touched = new Map<string, Set<string>>();
+  const ownerTable = (table: string) =>
+    table === 'savedTabs'
+      ? 'tabCollections'
+      : table === 'shortcutItems'
+        ? 'shortcuts'
+        : table;
+  const touch = (table: string, id: string) => {
+    const parent = ownerTable(table);
+    if (!touched.has(parent)) touched.set(parent, new Set());
+    touched.get(parent)!.add(id);
+  };
+  for (const entity of updates) touch(entity.table, entity.id);
+  const families = new Map([
+    ['tabCollections', ['tabCollections', 'savedTabs']],
+    ['shortcuts', ['shortcuts', 'shortcutItems']],
+    ['wallpapers', ['wallpapers']],
+  ]);
+  // Acknowledged changes that the server treated as no-ops also need their
+  // confirmed value. Otherwise a speculative edit could survive locally.
+  const confirmed = ack ? await database.syncOutbox.get(ack) : undefined;
+  if (confirmed)
+    for (const row of Object.values(confirmed.rows)) touch(row.table, row.id);
+  const next = new Map<string, Entity>();
+  if (!full) {
+    const keys: string[] = [];
+    const prefixes: string[] = [];
+    for (const [table, ids] of touched) {
+      const family = families.get(table);
+      if (family) prefixes.push(...family.map((name) => name + ':'));
+      else if (confirmed)
+        for (const id of ids)
+          if (confirmed.rows[table + ':' + id]) keys.push(table + ':' + id);
+    }
+    const stored = refreshAll
+      ? await database.syncShadow.toArray()
+      : [
+          ...(keys.length ? await database.syncShadow.bulkGet(keys) : []),
+          ...(prefixes.length
+            ? await database.syncShadow
+                .where(':id')
+                .startsWithAnyOf(prefixes)
+                .toArray()
+            : []),
+        ];
+    for (const row of stored)
+      if (row)
+        next.set(row.id, {
+          table: row.table,
+          id: row.entityId,
+          payload: row.payload as Row,
+          deleted: row.deleted,
+          revision: row.revision,
+        });
+  }
   for (const e of updates) next.set(e.table + ':' + e.id, e);
   const refreshesSettings = (table: string) =>
-    table === 'preferences' || table === 'shortcuts' || table === 'shortcutItems';
-  let preferencesAffected = full || updates.some(e => refreshesSettings(e.table));
+    table === 'preferences' ||
+    table === 'shortcuts' ||
+    table === 'shortcutItems';
+  let preferencesAffected =
+    full || updates.some((e) => refreshesSettings(e.table));
   await remoteTransaction(async () => {
     const previousEpoch = (await database.syncMeta.get('epoch'))?.value;
     if (previousEpoch && epoch && previousEpoch !== epoch) {
@@ -165,18 +232,24 @@ export async function applyRemote(
       await database.syncOutbox.clear();
     }
     if (full) await database.syncShadow.clear();
-    for (const e of updates)
-      await database.syncShadow.put({
-        id: e.table + ':' + e.id,
-        table: e.table,
-        entityId: e.id,
-        payload: e.payload,
-        deleted: e.deleted,
-        revision: e.revision,
-      });
+    if (updates.length)
+      await database.syncShadow.bulkPut(
+        updates.map((e) => ({
+          id: e.table + ':' + e.id,
+          table: e.table,
+          entityId: e.id,
+          payload: e.payload,
+          deleted: e.deleted,
+          revision: e.revision,
+        })),
+      );
     if (ack) {
       const op = await database.syncOutbox.get(ack);
-      if (Object.values(op?.rows ?? {}).some(row => refreshesSettings(row.table)))
+      if (
+        Object.values(op?.rows ?? {}).some((row) =>
+          refreshesSettings(row.table),
+        )
+      )
         preferencesAffected = true;
       if (conflict && op)
         await database.syncConflicts.put({
@@ -194,38 +267,70 @@ export async function applyRemote(
       await database.syncOutbox.delete(ack);
     }
     const view = new Map([...next].filter(([, e]) => !e.deleted));
-    for (const op of await database.syncOutbox.orderBy('createdAt').toArray())
-      overlay(view, rowChanges(op.rows));
+    for (const op of await database.syncOutbox.orderBy('createdAt').toArray()) {
+      const rows = refreshAll
+        ? op.rows
+        : Object.fromEntries(
+            Object.entries(op.rows).filter(([, row]) => {
+              const parent = ownerTable(row.table);
+              const ids = touched.get(parent);
+              return ids && (families.has(parent) || ids.has(row.id));
+            }),
+          );
+      overlay(view, rowChanges(rows));
+    }
     const tables = denormalized([...view.values()]);
     for (const table of SYNC_TABLES) {
+      const targets = touched.get(table);
+      if (!refreshAll && !targets) continue;
       const rows = tables[table] ?? [];
       if (table === 'wallpapers') {
         const expected = new Set(rows.map((row) => row.id));
-        const current = new Map((await database.wallpapers.toArray()).map(row => [row.id, row]));
+        const current = new Map(
+          (await database.wallpapers.toArray()).map((row) => [row.id, row]),
+        );
         for (const local of current.values())
           if (local.sourceUrl.startsWith('local:') && !expected.has(local.id))
             await database.wallpapers.delete(local.id);
         for (const row of rows) {
           const local = current.get(row.id);
           const ref = row.blob;
-          if (local?.contentHash && ref === ASSET_PREFIX + local.contentHash &&
-              row.contentHash === local.contentHash && row.sourceUrl === local.sourceUrl &&
-              row.selection === local.selection && local.blob instanceof Blob) continue;
-          const blob = ref instanceof Blob ? ref :
-            typeof ref === 'string' && ref.startsWith(ASSET_PREFIX)
-              ? (await database.syncAssets.get(ref.slice(ASSET_PREFIX.length)))?.blob
-              : undefined;
+          if (
+            local?.contentHash &&
+            ref === ASSET_PREFIX + local.contentHash &&
+            row.contentHash === local.contentHash &&
+            row.sourceUrl === local.sourceUrl &&
+            row.selection === local.selection &&
+            local.blob instanceof Blob
+          )
+            continue;
+          const blob =
+            ref instanceof Blob
+              ? ref
+              : typeof ref === 'string' && ref.startsWith(ASSET_PREFIX)
+                ? (
+                    await database.syncAssets.get(
+                      ref.slice(ASSET_PREFIX.length),
+                    )
+                  )?.blob
+                : undefined;
           if (blob) await database.wallpapers.put({ ...row, blob } as any);
         }
         continue;
       }
-      const local = await database.table(table).toArray(),
-        incoming = new Map(rows.map((r) => [r.id, r]));
+      const local =
+        refreshAll || families.has(table)
+          ? await database.table(table).toArray()
+          : (await database.table(table).bulkGet([...targets!])).filter(
+              Boolean,
+            );
+      const incoming = new Map(rows.map((r) => [r.id, r]));
       const removed = local.filter((r) => !incoming.has(r.id)).map((r) => r.id);
       if (removed.length) await database.table(table).bulkDelete(removed);
       const old = new Map(local.map((r) => [r.id, r]));
       const changed = rows.filter((r) => !same(old.get(r.id), r));
-      if (refreshesSettings(table) && (removed.length || changed.length)) preferencesAffected = true;
+      if (refreshesSettings(table) && (removed.length || changed.length))
+        preferencesAffected = true;
       if (changed.length) await database.table(table).bulkPut(changed);
     }
     await database.syncMeta.put({ id: 'cursor', value: revision });
@@ -239,7 +344,8 @@ export async function applyRemote(
 }
 async function hydrateWallpaper() {
   try {
-    const profile = (await database.preferences.get('wallpaperDesktop:default'))?.value as {selection?: string} | undefined;
+    const profile = (await database.preferences.get('wallpaperDesktop:default'))
+      ?.value as { selection?: string } | undefined;
     if (profile && profile.selection !== 'legacy') return;
     const shadow = await database.syncShadow.get('wallpapers:daily');
     const ref = (shadow?.payload as Row)?.asset;
@@ -295,15 +401,41 @@ async function hydrateWallpaper() {
           savedAt: Date.now(),
         });
     });
-    syncState.value.assetError = '';
+    updateSync({ assetError: '' });
     window.dispatchEvent(new Event('duoyu-wallpaper-change'));
   } catch {
-    syncState.value.assetError = '壁纸下载暂未完成，联网后会自动重试';
+    updateSync({ assetError: '壁纸下载暂未完成，联网后会自动重试' });
   }
 }
-export async function refreshSnapshot(ack?: string, reason?: string) {
+export async function refreshSnapshot(
+  ack?: string,
+  reason?: string,
+  minimum?: { epoch: string; revision: string },
+) {
   const r = await rpc('/api/v1/sync/snapshot');
-  if (r.schemaVersion !== 1) throw Error('云端同步版本不兼容');
+  if (r?.schemaVersion !== 1) throw Error('云端同步版本不兼容');
+  if (
+    !validRevision(r.revision) ||
+    !validEpoch(r.epoch) ||
+    !validEntities(r.entities)
+  )
+    throw Error('云端快照不完整，本地数据已保留');
+  const [epoch, cursor] = await database.syncMeta.bulkGet(['epoch', 'cursor']);
+  if (
+    (minimum &&
+      minimum.epoch === r.epoch &&
+      BigInt(r.revision) < BigInt(minimum.revision)) ||
+    (epoch?.value === r.epoch &&
+      validRevision(cursor?.value) &&
+      BigInt(r.revision) < BigInt(cursor.value))
+  )
+    throw Error('云端快照版本落后，本地数据已保留');
+  if (
+    r.entities.some(
+      (entity: Entity) => BigInt(entity.revision) > BigInt(r.revision),
+    )
+  )
+    throw Error('云端快照版本不一致，本地数据已保留');
   await applyRemote(r.entities, r.revision, true, ack, reason, r.epoch);
 }
 async function prepare(op: CapturedOperation) {
@@ -314,7 +446,13 @@ async function prepare(op: CapturedOperation) {
     if (!Array.isArray(prepared?.changes)) return op.prepared;
     const epoch = String((await database.syncMeta.get('epoch'))?.value ?? '');
     const changed = prepared.changes
-      .filter((c) => c && typeof c === 'object' && c.table !== 'memos' && c.table !== 'memoPages')
+      .filter(
+        (c) =>
+          c &&
+          typeof c === 'object' &&
+          c.table !== 'memos' &&
+          c.table !== 'memoPages',
+      )
       .flatMap((c) =>
         c.value
           ? Object.entries(c.value)
@@ -327,13 +465,17 @@ async function prepare(op: CapturedOperation) {
   }
   const epoch = String((await database.syncMeta.get('epoch'))?.value ?? '');
   const captured = rowChanges(op.rows);
-  const stored = await database.syncShadow.bulkGet(captured.map(c => c.table + ':' + c.id));
-  const shadows = new Map(stored.filter(row => row !== undefined).map(row => [row.id, row]));
+  const stored = await database.syncShadow.bulkGet(
+    captured.map((c) => c.table + ':' + c.id),
+  );
+  const shadows = new Map(
+    stored.filter((row) => row !== undefined).map((row) => [row.id, row]),
+  );
   const encoded = await encodeChanges(captured, epoch, shadows);
   const changes: Change[] = [];
   for (const c of encoded) {
     const shadow = shadows.get(c.table + ':' + c.id);
-    const current = shadow && !shadow.deleted ? shadow.payload as Row : null;
+    const current = shadow && !shadow.deleted ? (shadow.payload as Row) : null;
     if (cloudHasChange(c, current)) continue;
     // Undo may reinsert a tab at a clamped position or a collection in the default space.
     // Compare the original location with the tombstone before requesting a restore.
@@ -360,11 +502,7 @@ async function prepare(op: CapturedOperation) {
     }
     changes.push(c);
   }
-  let device = String((await database.syncMeta.get('device'))?.value ?? '');
-  if (!device) {
-    device = crypto.randomUUID();
-    await database.syncMeta.put({ id: 'device', value: device });
-  }
+  const device = await deviceId();
   const prepared = {
     id: op.id,
     deviceId: device,
@@ -375,6 +513,77 @@ async function prepare(op: CapturedOperation) {
   await database.syncOutbox.update(op.id, { prepared });
   return prepared;
 }
+async function deviceId() {
+  const saved = (await database.syncMeta.get('device'))?.value;
+  if (typeof saved === 'string' && saved) return saved;
+  const id = crypto.randomUUID();
+  await database.syncMeta.put({ id: 'device', value: id });
+  return id;
+}
+
+function validRevision(value: unknown): value is string {
+  return typeof value === 'string' && /^(0|[1-9]\d{0,18})$/.test(value);
+}
+function validEpoch(value: unknown): value is string {
+  return typeof value === 'string' && /^[\w-]{1,100}$/.test(value);
+}
+function validEntities(rows: unknown, revision?: string): rows is Entity[] {
+  if (!Array.isArray(rows)) return false;
+  const seen = new Set<string>();
+  for (const e of rows) {
+    if (
+      !e ||
+      !(
+        SYNC_TABLES.includes(e.table) ||
+        e.table === 'savedTabs' ||
+        e.table === 'shortcutItems'
+      ) ||
+      typeof e.id !== 'string' ||
+      !e.id ||
+      !validRevision(e.revision) ||
+      (revision !== undefined && e.revision !== revision) ||
+      typeof e.deleted !== 'boolean' ||
+      (!e.deleted &&
+        (!e.payload ||
+          e.payload.id !== e.id ||
+          typeof e.payload !== 'object' ||
+          Array.isArray(e.payload)))
+    )
+      return false;
+    const key = e.table + ':' + e.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+
+// A transport-level 2xx is not an acknowledgement. An invalid body must
+// leave the idempotent local write queued, even if a snapshot is available.
+function validReceipt(result: any, sent?: readonly Change[]) {
+  if (!validRevision(result?.revision) || !validEpoch(result?.epoch))
+    return false;
+  if (result.status === 'conflict')
+    return typeof result.code === 'string' && !!result.code;
+  if (
+    result.status !== 'applied' ||
+    !validEntities(result.changes, result.revision)
+  )
+    return false;
+  if (!sent) return true;
+  // Merges can omit no-ops, but a receipt must never replace another record
+  // or turn an update into a deletion.
+  const expected = new Map(
+    sent.map((change) => [
+      change.table + ':' + change.id,
+      change.value === null,
+    ]),
+  );
+  return result.changes.every(
+    (entity: Entity) =>
+      expected.get(entity.table + ':' + entity.id) === entity.deleted,
+  );
+}
+
 async function pull() {
   let cursor = String((await database.syncMeta.get('cursor'))?.value ?? '0');
   while (true) {
@@ -391,12 +600,67 @@ async function pull() {
       await refreshSnapshot();
       return;
     }
-    const changes = r.operations.flatMap((o: any) => o.changes);
-    if (changes.length || r.revision !== cursor || r.epoch !== epoch ||
-        !(await database.syncMeta.get('cloudProjectionVersion'))?.value)
+    // Do not advance a cursor across missing revisions or keep fetching a stalled page.
+    if (
+      r?.schemaVersion !== 1 ||
+      !validRevision(r.revision) ||
+      !validRevision(r.head) ||
+      !validEpoch(r.epoch) ||
+      !Array.isArray(r.operations)
+    )
+      throw Error('云端增量响应不完整');
+    if (epoch && epoch !== r.epoch) {
+      await refreshSnapshot();
+      return;
+    }
+    const changes: Entity[] = [];
+    let next = BigInt(cursor);
+    const head = BigInt(r.head);
+    if (
+      head < next ||
+      BigInt(r.revision) > head ||
+      (!r.operations.length && r.head !== cursor)
+    )
+      throw Error('云端同步进度异常，请重新同步');
+    for (const operation of r.operations) {
+      if (
+        !validRevision(operation?.revision) ||
+        !validEntities(operation.changes, operation.revision) ||
+        BigInt(operation.revision) > head
+      )
+        throw Error('云端增量记录不完整，本地数据已保留');
+      next += 1n;
+      if (BigInt(operation.revision) !== next) {
+        // Older servers sorted the text version of a revision before paging.
+        // Sorting one response can't recover omitted rows. Fetch a verified
+        // snapshot at least as recent as this head before advancing the cursor.
+        await refreshSnapshot(undefined, undefined, {
+          epoch: r.epoch,
+          revision: r.head,
+        });
+        return;
+      }
+      changes.push(...operation.changes);
+    }
+    if (next !== BigInt(r.revision))
+      throw Error('云端同步进度异常，请重新同步');
+    if (
+      changes.length ||
+      r.epoch !== epoch ||
+      !(await database.syncMeta.get('cloudProjectionVersion'))?.value
+    ) {
       await applyRemote(
-        changes, r.revision, false, undefined, undefined, r.epoch,
+        changes,
+        r.revision,
+        false,
+        undefined,
+        undefined,
+        r.epoch,
       );
+    } else if (r.revision !== cursor) {
+      // A manual backup advances the history without changing any records.
+      await database.syncMeta.put({ id: 'cursor', value: r.revision });
+    }
     cursor = r.revision;
     if (cursor === r.head) break;
   }
@@ -455,8 +719,12 @@ async function pendingUploads() {
     let previous: CapturedOperation['rows'][string] | undefined;
     for (const op of await queue.orderBy('createdAt').toArray()) {
       const rows = Object.values(op.rows);
-      const row = !op.prepared && !op.resolutionOf && rows.length === 1 ? rows[0] : undefined;
-      const edit = row?.table === 'memos' && row.base && row.value ? row : undefined;
+      const row =
+        !op.prepared && !op.resolutionOf && rows.length === 1
+          ? rows[0]
+          : undefined;
+      const edit =
+        row?.table === 'memos' && row.base && row.value ? row : undefined;
       if (edit && previous?.id === edit.id && same(previous.value, edit.base)) {
         previous.value = edit.value;
         merged.add(pending[pending.length - 1]!);
@@ -473,125 +741,210 @@ async function pendingUploads() {
     return pending;
   });
 }
+async function updateSyncSummary(error?: unknown) {
+  const [pending, conflicts] = await Promise.all([
+    database.syncOutbox.count(),
+    database.syncConflicts.filter((row) => !row.resolvedAt).count(),
+  ]);
+  const lastSyncedAt = error ? syncState.peek().lastSyncedAt : Date.now();
+  if (!error)
+    await database.syncMeta.put({ id: 'lastSyncedAt', value: lastSyncedAt });
+  updateSync({
+    pending,
+    conflicts,
+    lastSyncedAt,
+    status: pending
+      ? '待同步'
+      : conflicts
+        ? '有更改待处理'
+        : error
+          ? '连接异常'
+          : '已同步',
+    error: error ? (error instanceof Error ? error.message : '同步失败') : '',
+    needsReload: (error as { status?: number } | undefined)?.status === 426,
+  });
+}
+
+// Other extension tabs share this account's database and the sync lock.
+// Only automatic polls may reuse a recent successful round. Never skip an
+// upload, retry, manual refresh, or a user's explicit backup/restore.
+async function sharedPoll(after: number) {
+  if (!after || retry || syncState.peek().error || syncState.peek().assetError)
+    return;
+  const [last, projection] = await database.syncMeta.bulkGet([
+    'lastSyncedAt',
+    'cloudProjectionVersion',
+  ]);
+  const at = Number(last?.value);
+  const age = Date.now() - at;
+  if (!projection?.value || !Number.isFinite(age) || age < 0 || at <= after)
+    return;
+  if (await database.syncOutbox.count()) return;
+  const conflicts = await database.syncConflicts
+    .filter((row) => !row.resolvedAt)
+    .count();
+  return { at, age, conflicts };
+}
+
 export async function syncNow() {
+  // A fresh request can arrive while a passive tab is waiting for the lock.
+  if (running && passive) await running;
+  return syncRound(0);
+}
+
+async function syncRound(after: number) {
   if (!account || switched()) return;
   if (running) return running;
+  passive = after > 0;
+  let nextPoll = pollMs;
   writeDuringSync = false;
-  running = navigator.locks.request(
-    'duoyu:sync:' + activeAccountKey(),
-    async () => {
-      let uploadError: unknown, downloadError: unknown;
-      syncState.value.status = '正在同步';
-      syncState.value.error = '';
-      syncState.value.needsReload = false;
-      try {
-        const uploads = await pendingUploads();
-        if (!(await database.syncMeta.get('initialized'))?.value)
-          await refreshSnapshot();
-        // Check the dataset generation before replaying any offline operations.
-        await pull();
-        await fetchRemoteConflicts(rpc);
-        for (const original of uploads) {
-          const op = await database.syncOutbox.get(original.id);
-          if (!op) continue;
-          try {
-            const prepared = (await prepare(op)) as { changes: Change[] };
-            if (!prepared.changes.length) {
-              await applyRemote([], String((await database.syncMeta.get('cursor'))?.value ?? '0'), false, op.id);
-              continue;
-            }
-            const result = await rpc(
-              '/api/v1/sync/operations',
-              'POST',
-              prepared,
+  clearTimeout(timer);
+  const owner = activeAccountKey(),
+    session = generation;
+  running = navigator.locks.request('duoyu:sync:' + owner, async () => {
+    if (session !== generation || switched() || !account) return;
+    const recent = await sharedPoll(after);
+    if (session !== generation || switched() || !account) return;
+    if (recent && !writeDuringSync) {
+      nextPoll = Math.max(1000, pollMs - recent.age);
+      updateSync({
+        status: recent.conflicts ? '有更改待处理' : '已同步',
+        pending: 0,
+        conflicts: recent.conflicts,
+        lastSyncedAt: recent.at,
+        error: '',
+      });
+      return;
+    }
+    let uploadError: unknown, downloadError: unknown;
+    let attemptedUpload = false;
+    updateSync({ status: '正在同步', error: '', needsReload: false });
+    try {
+      const uploads = await pendingUploads();
+      if (!(await database.syncMeta.get('initialized'))?.value)
+        await refreshSnapshot();
+      // Check the dataset generation before replaying any offline operations.
+      await pull();
+      await fetchRemoteConflicts(rpc);
+      for (const original of uploads) {
+        const op = await database.syncOutbox.get(original.id);
+        if (!op) continue;
+        attemptedUpload = true;
+        try {
+          const prepared = (await prepare(op)) as { changes: Change[] };
+          if (!prepared.changes.length) {
+            await applyRemote(
+              [],
+              String((await database.syncMeta.get('cursor'))?.value ?? '0'),
+              false,
+              op.id,
             );
-            const cursor = String((await database.syncMeta.get('cursor'))?.value ?? '0');
-            const epoch = (await database.syncMeta.get('epoch'))?.value;
-            if (result.status === 'applied' && result.epoch === epoch && Array.isArray(result.changes) &&
-                BigInt(result.revision) <= BigInt(cursor)) {
-              // A previous request succeeded but its response was lost. pull() already saw it.
-              await applyRemote([], cursor, false, op.id);
-            } else if (result.status === 'applied' && result.epoch === epoch && result.changes?.length &&
-                BigInt(result.revision) === BigInt(cursor) + 1n) {
-              await applyRemote(result.changes, result.revision, false, op.id);
-            } else {
-              await refreshSnapshot(op.id, result.status === 'conflict' ? result.code : undefined);
-            }
-          } catch (error) {
-            const status = (error as { status?: number }).status,
-              code = error instanceof Error ? error.message : '';
-            if (code === 'epoch_mismatch') {
-              await refreshSnapshot();
-              break;
-            }
-            if (status && [400, 409, 413, 415, 422].includes(status)) {
-              await quarantine(op, code);
-              await refreshSnapshot();
-              continue;
-            }
-            uploadError = error;
+            continue;
+          }
+          const result = await rpc('/api/v1/sync/operations', 'POST', prepared);
+          const cursor = String(
+            (await database.syncMeta.get('cursor'))?.value ?? '0',
+          );
+          const epoch = (await database.syncMeta.get('epoch'))?.value;
+          if (!validReceipt(result, prepared.changes))
+            throw Error('云端同步回执不完整，已保留本机修改并等待重试');
+          if (result.epoch !== epoch) throw Error('epoch_mismatch');
+          if (
+            result.status === 'applied' &&
+            BigInt(result.revision) <= BigInt(cursor)
+          ) {
+            // A previous request succeeded but its response was lost. pull() already saw it.
+            await applyRemote([], cursor, false, op.id);
+          } else if (
+            result.status === 'applied' &&
+            result.changes.length &&
+            BigInt(result.revision) === BigInt(cursor) + 1n
+          ) {
+            await applyRemote(result.changes, result.revision, false, op.id);
+          } else {
+            await refreshSnapshot(
+              op.id,
+              result.status === 'conflict' ? result.code : undefined,
+              result,
+            );
+          }
+        } catch (error) {
+          const status = (error as { status?: number }).status,
+            code = error instanceof Error ? error.message : '';
+          if (code === 'epoch_mismatch') {
+            await refreshSnapshot();
             break;
           }
+          if (status && [400, 409, 413, 415, 422].includes(status)) {
+            await quarantine(op, code);
+            await refreshSnapshot();
+            continue;
+          }
+          uploadError = error;
+          break;
         }
-      } catch (error) {
-        uploadError = error;
       }
-      // Upload failures must never prevent downloading other devices' changes.
+    } catch (error) {
+      uploadError = error;
+    }
+    // A peer may have written while we uploaded. On an idle poll the
+    // initial pull and conflict check already cover the complete round.
+    if (attemptedUpload && session === generation && !switched()) {
       try {
         await pull();
         await fetchRemoteConflicts(rpc);
       } catch (error) {
         downloadError = error;
       }
-      await remoteTransaction(async () => {
-        if (!downloadError && !uploadError) {
-          const now = Date.now();
-          await database.syncMeta.put({ id: 'lastSyncedAt', value: now });
-          syncState.value.lastSyncedAt = now;
-        }
-      });
-      await pruneAssetCache().catch(() => {});
-      syncState.value.pending = await database.syncOutbox.count();
-      syncState.value.conflicts = (
-        await database.syncConflicts.toArray()
-      ).filter((c) => !c.resolvedAt).length;
-      const error = downloadError || uploadError;
-      if (error) {
-        syncState.value.error =
-          error instanceof Error ? error.message : '同步失败';
-        syncState.value.needsReload =
-          (error as { status?: number }).status === 426;
-        retry = Math.min(retry + 1, 7);
-      } else retry = 0;
-      syncState.value.status = syncState.value.pending
-        ? '待同步'
-        : syncState.value.conflicts
-          ? '有更改待处理'
-          : error
-            ? '连接异常'
-            : '已同步';
-      void hydrateWallpaper();
-      window.dispatchEvent(new Event('duoyu-assets-retry'));
-    },
-  );
+    }
+    if (session !== generation || switched()) return;
+    const error = uploadError || downloadError;
+    retry = error ? Math.min(retry + 1, 7) : 0;
+    await updateSyncSummary(error);
+    if (Date.now() - lastPrune > 30 * 60 * 1000) {
+      lastPrune = Date.now();
+      if (await database.syncAssets.count())
+        await pruneAssetCache().catch(() => {});
+    }
+    void hydrateWallpaper();
+    window.dispatchEvent(new Event('duoyu-assets-retry'));
+  });
   try {
     await running;
   } finally {
     running = undefined;
-    schedule(
-      retry
-        ? Math.max(retryAfter, Math.min(120000, 1000 * 2 ** retry)) +
-            Math.random() * 1000
-        : syncState.value.pending || writeDuringSync
-          ? 0
-          : 30000,
-    );
+    passive = false;
+    if (session === generation) {
+      if (retry)
+        schedule(
+          Math.max(retryAfter, Math.min(120000, 1000 * 2 ** retry)) +
+            Math.random() * 1000,
+        );
+      else if (syncState.peek().pending || writeDuringSync) schedule(120);
+      else schedule(nextPoll, 'idle');
+    }
   }
 }
-function schedule(delay: number) {
+function schedule(delay: number, reason: 'idle' | 'focus' | 'force' = 'force') {
   if (!account || syncState.value.needsReload) return;
   clearTimeout(timer);
-  timer = setTimeout(() => void syncNow(), delay);
+  const requestedAt = Date.now();
+  timer = setTimeout(() => {
+    const after =
+      reason === 'idle'
+        ? Date.now() - (pollMs - 5000)
+        : reason === 'focus'
+          ? requestedAt
+          : 0;
+    void syncRound(after).catch((error: unknown) => {
+      if (!account || switched()) return;
+      updateSync({
+        status: '连接异常',
+        error: error instanceof Error ? error.message : '同步失败',
+      });
+      schedule(30000);
+    });
+  }, delay);
 }
 export function reloadSyncExtension() {
   browser.runtime.reload();
@@ -610,14 +963,27 @@ async function chooseAccount(next: Account | null) {
   account = next;
   return true;
 }
-export async function initializeCloud() {
+export function initializeCloud() {
+  return (initialization ??= startCloud().catch((error) => {
+    stopCloud();
+    throw error;
+  }));
+}
+async function startCloud() {
+  // A previous session's success, even one millisecond ago, says nothing
+  // about remote edits made after it. Reuse only overlapping startup pulls.
+  const requestedAt = Date.now();
   connectAssetTransport(rpc);
+  const lifecycle = new AbortController();
+  const options = { signal: lifecycle.signal };
   // Account changes must be observed even while startup authentication or the
   // first sync is waiting on the network. Otherwise logout can leave the old
   // account database visible until a manual reload.
   const initialGeneration = generation;
   let sessionChange: Promise<boolean> | undefined;
-  browser.storage.session.onChanged.addListener((changes) => {
+  const onSession: Parameters<
+    typeof browser.storage.session.onChanged.addListener
+  >[0] = (changes) => {
     if (AUTH_SESSION_KEY in changes) {
       const next = (changes[AUTH_SESSION_KEY].newValue as any)?.account ?? null;
       sessionChange = chooseAccount(next);
@@ -625,34 +991,57 @@ export async function initializeCloud() {
         if (ok) schedule(0);
       });
     }
-  });
-  window.addEventListener('storage', (e) => {
-    if (e.key === ACCOUNT_STORAGE_KEY && switched()) {
-      accountSelection++;
-      generation++;
-      location.reload();
-    }
-  });
-  window.addEventListener('duoyu-local-write', () => {
-    if (running) writeDuringSync = true;
-    else if (!retry) schedule(0);
-  });
-  window.addEventListener('online', () => schedule(0));
-  window.addEventListener('focus', () => schedule(0));
-  window.addEventListener('duoyu-preference-change', (e) => {
-    const { key, value } = (e as CustomEvent).detail;
-    const id =
-      key === 'duoyu-dock-order'
-        ? 'dockOrder'
+  };
+  browser.storage.session.onChanged.addListener(onSession);
+  detachCloud = () => {
+    lifecycle.abort();
+    browser.storage.session.onChanged.removeListener?.(onSession);
+  };
+  window.addEventListener(
+    'storage',
+    (e) => {
+      if (e.key === ACCOUNT_STORAGE_KEY && switched()) {
+        stopCloud();
+        location.reload();
+      }
+    },
+    options,
+  );
+  let firstWrite = 0;
+  window.addEventListener(
+    'duoyu-local-write',
+    () => {
+      if (running) writeDuringSync = true;
+      else if (!retry) {
+        const now = Date.now();
+        if (!firstWrite || firstWrite + 1000 < now) firstWrite = now;
+        schedule(Math.min(150, firstWrite + 1000 - now));
+      }
+    },
+    options,
+  );
+  window.addEventListener('online', () => schedule(0), options);
+  window.addEventListener('focus', () => schedule(0, 'focus'), options);
+  window.addEventListener(
+    'duoyu-preference-change',
+    (e) => {
+      const { key, value } = (e as CustomEvent).detail;
+      const id =
+        key === 'duoyu-dock-order'
+          ? 'dockOrder'
           : key.startsWith('duoyu-layout-')
             ? 'layout:' + key.slice(13)
             : undefined;
-    if (account && id && !switched())
-      void database.preferences.put({ id, value }).catch(() => {});
-  });
-  syncState.value.lastSyncedAt = Number(
-    (await database.syncMeta.get('lastSyncedAt'))?.value || 0,
+      if (account && id && !switched())
+        void database.preferences.put({ id, value }).catch(() => {});
+    },
+    options,
   );
+  updateSync({
+    lastSyncedAt: Number(
+      (await database.syncMeta.get('lastSyncedAt'))?.value || 0,
+    ),
+  });
   try {
     const response = await browser.runtime.sendMessage({
       type: 'duoyu-auth',
@@ -665,27 +1054,15 @@ export async function initializeCloud() {
       sessionChange ?? (response?.view && chooseAccount(response.view.account));
     if (selected && !(await selected)) return false;
     if (account && generation === initialGeneration) {
-      await syncNow();
+      await syncRound(requestedAt);
       await projectPreferences();
     }
   } catch {
-    if (generation === initialGeneration) syncState.value.status = '离线';
+    if (generation === initialGeneration) updateSync({ status: '离线' });
   }
   return true;
 }
-export async function setSyncPreference(id: string, value: unknown) {
-  assertCurrentPageAccount();
-  if (pageAccountKey) {
-    await database.preferences.put({ id, value });
-  } else throw Error('请先登录，再修改设置');
-}
-export async function getSyncPreference(id: string) {
-  assertCurrentPageAccount();
-  const value = (await database.preferences.get(id))?.value;
-  assertCurrentPageAccount();
-  return value;
-}
-async function projectPreferences(receivedCloudState = false) {
+export async function projectPreferences(receivedCloudState = false) {
   if (!pageAccountKey || switched()) return;
   const modeKey = scopedKey('duoyu-wallpaper-mode');
   const oldWallpaperMode = localStorage.getItem(modeKey);
@@ -733,56 +1110,187 @@ export function formatSyncTime(time: number) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
+export type CloudBackup = {
+  id: string;
+  created_at: string;
+  entity_count: number;
+  revision: string;
+};
+
+export async function listCloudBackups(): Promise<CloudBackup[]> {
+  const data = await rpc('/api/v1/sync/backups');
+  const seen = new Set<string>();
+  if (!Array.isArray(data?.backups))
+    throw Error('云端备份列表格式错误，请刷新重试');
+  for (const row of data.backups) {
+    if (
+      !row ||
+      typeof row.id !== 'string' ||
+      !row.id ||
+      seen.has(row.id) ||
+      !validRevision(row.revision) ||
+      !Number.isSafeInteger(row.entity_count) ||
+      row.entity_count < 0 ||
+      typeof row.created_at !== 'string' ||
+      !Number.isFinite(Date.parse(row.created_at))
+    )
+      throw Error('云端备份列表格式错误，请刷新重试');
+    seen.add(row.id);
+  }
+  return data.backups;
+}
+
+export async function restoreHead() {
+  // Earlier servers ignore the query and return a full v1 snapshot.
+  const data = await rpc('/api/v1/sync/snapshot?head=1');
+  if (
+    data?.schemaVersion !== 1 ||
+    !validEpoch(data.epoch) ||
+    !validRevision(data?.revision)
+  )
+    throw Error('云端版本信息不完整，请刷新后重试');
+  return { epoch: data.epoch, revision: data.revision };
+}
+
+async function verifyBackupOwner(message: string) {
+  if (!account && pageAccountKey && !switched()) await initializeCloud();
+  if (!account || switched()) throw Error(message);
+  return { owner: activeAccountKey(), session: generation };
+}
+
 export async function restoreCloudBackup(
   id: string,
   expected: { epoch: string; revision: string },
   requestId: string,
 ) {
-  if (!account || switched()) throw Error('请先登录账号');
+  const { owner, session } = await verifyBackupOwner('请先登录账号');
   await syncNow();
-  if (syncState.value.error) throw Error(syncState.value.error);
-  await navigator.locks.request(
-    'duoyu:sync:' + activeAccountKey(),
-    async () => {
-      if (await database.syncOutbox.count())
-        throw Error('还有未同步的修改，请先完成同步');
-      if (await database.syncConflicts.filter((r) => !r.resolvedAt).count())
-        throw Error('请先处理同步更改，再恢复备份');
-      const deviceId = String(
-        (await database.syncMeta.get('device'))?.value || crypto.randomUUID(),
-      );
-      const result = await rpc(
-        '/api/v1/sync/backups/' + id + '/restore',
-        'POST',
-        {
-          id: requestId,
-          deviceId,
-          ...expected,
-        },
-      );
-      if (result.status !== 'applied') throw Error('备份未恢复，请刷新后重试');
-      await refreshSnapshot();
-    },
-  );
+  requireSession(owner, session);
+  if (syncState.peek().error) throw Error(syncState.peek().error);
+  await navigator.locks.request('duoyu:sync:' + owner, async () => {
+    requireSession(owner, session);
+    if (await database.syncOutbox.count())
+      throw Error('还有未同步的修改，请先完成同步');
+    if (await database.syncConflicts.filter((r) => !r.resolvedAt).count())
+      throw Error('请先处理同步更改，再恢复备份');
+    const device = await deviceId();
+    requireSession(owner, session);
+    const result = await rpc(
+      '/api/v1/sync/backups/' + encodeURIComponent(id) + '/restore',
+      'POST',
+      { id: requestId, deviceId: device, ...expected },
+    );
+    if (
+      result?.status !== 'applied' ||
+      !validReceipt(result) ||
+      result.epoch !== expected.epoch ||
+      BigInt(result.revision) < BigInt(expected.revision)
+    )
+      throw Error('无法确认备份是否已恢复，请刷新后重试');
+    try {
+      await refreshSnapshot(undefined, undefined, result);
+      await fetchRemoteConflicts(rpc);
+      await updateSyncSummary();
+    } catch (error) {
+      requireSession(owner, session);
+      const message = '云端已恢复，本机尚未更新，联网后请重新同步';
+      updateSync({ status: '待同步', error: message });
+      schedule(3000);
+      throw Error(message, { cause: error });
+    }
+  });
 }
 
-export async function backupCloudNow() {
-  if (!account || switched()) throw Error('请先登录账号再创建云端备份');
-  const owner = activeAccountKey();
+// A settings dialog may close and reopen while the first request is pending.
+// All concurrent clicks in this tab share a single snapshot, later clicks
+// deliberately create new versions even when there have been no edits.
+export function backupCloudNow() {
+  if (writingBackup) return writingBackup;
+  const task = createCloudBackup().finally(() => {
+    if (writingBackup === task) writingBackup = undefined;
+  });
+  writingBackup = task;
+  return task;
+}
+
+async function createCloudBackup() {
+  const { owner, session } =
+    await verifyBackupOwner('请先登录账号再创建云端备份');
   const inFlight = running;
-  const boundary = (await database.syncOutbox.orderBy('createdAt').last())?.createdAt ?? 0;
-  // The last pull of an automatic sync may have completed before the click.
-  // Wait for it to release the lock, then pull again even with an empty outbox.
+  const boundary =
+    (await database.syncOutbox.orderBy('createdAt').last())?.createdAt ?? 0;
+  // Even if a background pull is about to finish, do a fresh round after it.
   if (inFlight) await inFlight;
-  do {
-    if (!account || switched()) throw Error('账号已切换');
+  let remaining = Infinity;
+  for (;;) {
+    requireSession(owner, session);
     await syncNow();
-    if (syncState.value.error) throw Error(syncState.value.error);
-  } while (await database.syncOutbox.where('createdAt').belowOrEqual(boundary).count());
-  await navigator.locks.request(
-    'duoyu:sync:' + owner,
-    async () => {
-      await rpc('/api/v1/sync/backups', 'POST', {});
-    },
-  );
+    requireSession(owner, session);
+    if (syncState.peek().error) throw Error(syncState.peek().error);
+    const count = await database.syncOutbox
+      .where('createdAt')
+      .belowOrEqual(boundary)
+      .count();
+    if (!count) break;
+    if (count >= remaining)
+      throw Error('部分修改尚未上传，已暂停备份，请稍后重试');
+    remaining = count;
+  }
+  await navigator.locks.request('duoyu:sync:' + owner, async () => {
+    requireSession(owner, session);
+    if (
+      await database.syncOutbox
+        .where('createdAt')
+        .belowOrEqual(boundary)
+        .count()
+    )
+      throw Error('尚有更改未上传，请先完成同步');
+    // Keep the intent in this account's private metadata, including when the
+    // tab closes or loses the HTTP response just after the server commits.
+    const key = 'manualBackupRequest';
+    const [dataset, progress, outstanding] = await database.syncMeta.bulkGet([
+      'epoch',
+      'cursor',
+      key,
+    ]);
+    const epoch = dataset?.value;
+    const cursor = progress?.value;
+    if (!validEpoch(epoch) || !validRevision(cursor))
+      throw Error('云端版本信息不完整，请先完成同步');
+    const previous = outstanding?.value as
+      { requestId?: unknown; epoch?: unknown } | undefined;
+    let retryId =
+      previous?.epoch === epoch &&
+      typeof previous.requestId === 'string' &&
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(previous.requestId)
+        ? previous.requestId
+        : undefined;
+    for (;;) {
+      const requestId = retryId || crypto.randomUUID();
+      const body = { requestId, epoch };
+      if (!retryId) await database.syncMeta.put({ id: key, value: body });
+      requireSession(owner, session);
+      const response = await rpc('/api/v1/sync/backups', 'POST', body);
+      if (
+        !response ||
+        typeof response.id !== 'string' ||
+        !response.id ||
+        !validRevision(response.revision) ||
+        (response.requestId !== undefined && response.requestId !== requestId)
+      )
+        throw Error('无法确认云端备份是否已创建，请先刷新备份列表');
+      if (BigInt(response.revision) < BigInt(cursor)) {
+        // A prior attempt succeeded, then another edit arrived. Take a fresh
+        // snapshot of that edit instead of reporting a stale backup as current.
+        if (retryId && response.requestId === retryId) {
+          retryId = undefined;
+          continue;
+        }
+        throw Error('云端备份版本落后，请稍后重试');
+      }
+      requireSession(owner, session);
+      await database.syncMeta.delete(key);
+      return;
+    }
+  });
 }

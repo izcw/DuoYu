@@ -1,24 +1,27 @@
-import { nextTick, onUnmounted, type Ref } from 'vue';
+import { useState, useLayoutEffect, useRef } from 'react';
+import { type Signal } from '@preact/signals-react';
+import { afterLayout } from '@/shared/react';
 
 // Anchor each move on its icon. The whole card takes the destination shape
 // before it travels, keeping its border and contents together at native size.
 export function useWorkspaceLayoutMotion(
-  container: Ref<HTMLElement | undefined>,
+  container: Signal<HTMLElement | undefined>,
 ) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const running = new Set<Animation>();
-  let generation = 0;
+  const [running] = useState(() => new Set<Animation>());
+  const generation = useRef(0);
   function stop() {
-    generation++;
+    generation.current++;
     for (const animation of running) animation.cancel();
     running.clear();
   }
-  reduced.addEventListener('change', stop);
-  onUnmounted(() => {
-    reduced.removeEventListener('change', stop);
-    stop();
-  });
-
+  useLayoutEffect(() => {
+    reduced.addEventListener('change', stop);
+    return () => {
+      reduced.removeEventListener('change', stop);
+      stop();
+    };
+  }, []);
   function measure(root: HTMLElement) {
     const bounds = root.getBoundingClientRect();
     const top = Math.max(0, bounds.top);
@@ -36,17 +39,16 @@ export function useWorkspaceLayoutMotion(
     }
     return positions;
   }
-
   async function changeLayout(update: () => void) {
     const root = container.value;
     // On reversal, start from the currently painted positions before cancelling.
     const before = root && !reduced.matches ? measure(root) : undefined;
     stop();
-    const current = generation;
+    const current = generation.current;
     update();
     if (!before?.size || !root) return;
-    await nextTick();
-    if (generation !== current || !root.isConnected) return;
+    await afterLayout();
+    if (generation.current !== current || !root.isConnected) return;
     for (const [card, end] of measure(root)) {
       const start = before.get(card);
       if (!start || (!start.visible && !end.visible)) continue;

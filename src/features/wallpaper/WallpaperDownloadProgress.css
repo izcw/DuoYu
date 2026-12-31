@@ -1,0 +1,42 @@
+.wallpaper-download {
+  display: grid;
+  gap: 4px;
+  margin-top: 5px;
+}
+.wallpaper-download-progress progress {
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  appearance: none;
+  background: #ffffff40;
+}
+.wallpaper-download-progress progress::-webkit-progress-bar {
+  background: #ffffff40;
+  border-radius: 4px;
+}
+.wallpaper-download-progress progress::-webkit-progress-value {
+  background: white;
+  border-radius: 4px;
+  transition: width 120ms linear;
+}
+.wallpaper-download-progress progress:indeterminate {
+  background: linear-gradient(90deg, transparent, white, transparent) 0 / 40%
+    100% no-repeat #ffffff40;
+  animation: downloading 1s ease-in-out infinite alternate;
+}
+.wallpaper-download-progress small {
+  font-size: 10px;
+  color: white;
+}
+@keyframes downloading {
+  to {
+    background-position: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wallpaper-download-progress progress:indeterminate {
+    animation: none;
+  }
+}

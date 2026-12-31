@@ -119,18 +119,34 @@ export function editedFields(change: Change) {
 /** Timestamps describe a write; they are not an independent user edit. */
 export function sameSyncContent(a: Row | null, b: Row | null) {
   if (!a || !b) return a === b;
-  return Object.keys({ ...a, ...b }).every(k => k === 'updatedAt' || same(a[k], b[k]));
+  return Object.keys({ ...a, ...b }).every(
+    (k) => k === 'updatedAt' || same(a[k], b[k]),
+  );
 }
 
 export function cloudHasChange(change: Change, current: Row | null) {
   if (!current || !change.value || !change.base)
     return sameSyncContent(change.value, current);
   const fields = editedFields(change);
-  const location = ['x', 'y', 'pageId', 'parent', 'order', 'gridX', 'gridY', 'width',
-    'height', 'collectionId', 'position', 'spaceId'];
-  if (location.some(k => fields.has(k))) location.forEach(k => fields.add(k));
-  return [...fields].every(k =>
-    k === 'updatedAt' || same(current[k], change.value?.[k]));
+  const location = [
+    'x',
+    'y',
+    'pageId',
+    'parent',
+    'order',
+    'gridX',
+    'gridY',
+    'width',
+    'height',
+    'collectionId',
+    'position',
+    'spaceId',
+  ];
+  if (location.some((k) => fields.has(k)))
+    location.forEach((k) => fields.add(k));
+  return [...fields].every(
+    (k) => k === 'updatedAt' || same(current[k], change.value?.[k]),
+  );
 }
 export function overlay(remote: Map<string, Entity>, changes: Change[]) {
   for (const c of changes) {
@@ -254,7 +270,8 @@ export function denormalized(entities: Entity[]): Record<string, Row[]> {
   const tabsByCollection = new Map<string, Entity[]>();
   const itemsByGroup = new Map<string, Entity[]>();
   for (const entity of live) {
-    if (entity.table !== 'savedTabs' && entity.table !== 'shortcutItems') continue;
+    if (entity.table !== 'savedTabs' && entity.table !== 'shortcutItems')
+      continue;
     const isTab = entity.table === 'savedTabs';
     const groups = isTab ? tabsByCollection : itemsByGroup;
     const parent = isTab ? entity.payload.collectionId : entity.payload.groupId;

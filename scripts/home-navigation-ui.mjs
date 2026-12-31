@@ -2,45 +2,24 @@ import { prepareEditableDesktop } from './fixtures/editable-desktop.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 
 const dir = await mkdtemp(path.resolve('work/home-navigation-'));
 const extension = path.resolve(
   process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
 );
 const channel = process.env.TEST_BROWSER_CHANNEL || 'msedge';
-const context = await chromium.launchPersistentContext(
-  path.join(dir, 'profile'),
-  {
-    channel,
-    headless: true,
-    viewport: { width: 1440, height: 900 },
-    ignoreDefaultArgs: ['--disable-extensions'],
-    args:
-      channel === 'chrome'
-        ? ['--enable-unsafe-extension-debugging']
-        : [
-            '--load-extension=' + extension,
-            '--disable-extensions-except=' + extension,
-          ],
-  },
-);
+const context = await launchExtension(path.join(dir, 'profile'), {
+  channel,
+  headless: true,
+  viewport: { width: 1440, height: 900 },
+  extension,
+});
 const page = await context.newPage();
 try {
   await prepareEditableDesktop(context);
-  if (channel === 'chrome') {
-    const session = await context.browser().newBrowserCDPSession();
-    const { id } = await session.send('Extensions.loadUnpacked', {
-      path: extension,
-    });
-    await session.detach();
-    const matches = (worker) => new URL(worker.url()).host === id;
-    if (!context.serviceWorkers().some(matches))
-      await context.waitForEvent('serviceworker', { predicate: matches });
-    await page.goto(`chrome-extension://${id}/newtab.html`);
-  } else {
-    await page.goto('chrome://newtab');
-  }
+  await page.goto('chrome://newtab');
   const home = page.locator('main[data-desktop-page]');
   const hint = page.getByRole('complementary', { name: '桌面导航快捷键' });
   const search = page.locator('#search-input');
@@ -136,7 +115,9 @@ try {
   await page.evaluate(async () => {
     localStorage.setItem('duoyu:active-space', 'marked');
     const db = await new Promise((resolve, reject) => {
-      const req = indexedDB.open('duoyu-account-' + localStorage.getItem('duoyu-sync-account'));
+      const req = indexedDB.open(
+        'duoyu-account-' + localStorage.getItem('duoyu-sync-account'),
+      );
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });

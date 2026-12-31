@@ -1,4 +1,5 @@
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { launchExtension } from './fixtures/test-renderer.mjs';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
@@ -8,32 +9,15 @@ const profile = await mkdtemp(path.resolve('work/memo-editor-race-'));
 const extension = path.resolve(
   process.env.TEST_EXTENSION_PATH || '.output/chrome-mv3',
 );
-const channel = process.env.TEST_BROWSER_CHANNEL || 'msedge';
-const context = await chromium.launchPersistentContext(profile, {
-  channel,
+const context = await launchExtension(profile, {
   headless: true,
-  ignoreDefaultArgs: ['--disable-extensions'],
-  args:
-    channel === 'chrome'
-      ? ['--enable-unsafe-extension-debugging']
-      : [
-          '--load-extension=' + extension,
-          '--disable-extensions-except=' + extension,
-        ],
+  extension,
 });
 try {
-  let id;
-  if (channel === 'chrome') {
-    const debuggerSession = await context.browser().newBrowserCDPSession();
-    id = (
-      await debuggerSession.send('Extensions.loadUnpacked', { path: extension })
-    ).id;
-    await debuggerSession.detach();
-  }
   const worker =
     context.serviceWorkers()[0] ||
     (await context.waitForEvent('serviceworker'));
-  id ||= new URL(worker.url()).host;
+  const id = new URL(worker.url()).host;
   await context.route(/^https?:/, (route) => route.abort());
   const page = await context.newPage();
   const account = {

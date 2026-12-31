@@ -1,24 +1,26 @@
-import { nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { useLayoutEffect, useRef } from 'react';
+import { useSignal } from '@preact/signals-react';
+import { afterLayout, useElement } from '@/shared/react';
 
 export function useDesktopPages(
   blocked: () => boolean,
   step: (direction: number) => void,
   openWorkspace: () => void,
 ) {
-  const page = ref(0);
-  const root = ref<HTMLElement>();
-  let total = 0;
-  let lastWheel = 0;
-  let lockedUntil = 0;
+  const page = useSignal(0);
+  const root = useElement<HTMLElement>();
+  const total = useRef(0);
+  const lastWheel = useRef(0);
+  const lockedUntil = useRef(0);
   const busySurface =
     '.radial-wheel[aria-hidden="false"], .ui-draggable-dragging, .grid-selection-dragging, .grid-selection-box, .widget-link-drag-preview, .library-editor, .library-context-menu, .library-page-row.is-dragging';
   async function go(value: number) {
     if (blocked()) return;
-    total = 0;
-    lockedUntil = performance.now() + 650;
+    total.current = 0;
+    lockedUntil.current = performance.now() + 650;
     if (page.value === value) return;
     page.value = value;
-    await nextTick();
+    await afterLayout();
     document.dispatchEvent(new Event('desktop-page-change'));
   }
   function wheel(event: WheelEvent) {
@@ -50,15 +52,18 @@ export function useDesktopPages(
     const delta =
       event.deltaY *
       (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1);
-    if (now - lastWheel > 160 || Math.sign(total) !== Math.sign(delta))
-      total = 0;
-    lastWheel = now;
-    if (now < lockedUntil) return;
-    total += delta;
-    if (Math.abs(total) >= 55) {
-      const direction = Math.sign(total);
-      total = 0;
-      lockedUntil = now + 650;
+    if (
+      now - lastWheel.current > 160 ||
+      Math.sign(total.current) !== Math.sign(delta)
+    )
+      total.current = 0;
+    lastWheel.current = now;
+    if (now < lockedUntil.current) return;
+    total.current += delta;
+    if (Math.abs(total.current) >= 55) {
+      const direction = Math.sign(total.current);
+      total.current = 0;
+      lockedUntil.current = now + 650;
       step(direction);
     }
   }
@@ -106,13 +111,14 @@ export function useDesktopPages(
     }
     event.preventDefault();
   }
-  onMounted(() => {
+  useLayoutEffect(() => {
     root.value?.addEventListener('wheel', wheel, { passive: false });
     window.addEventListener('keydown', keydown);
-  });
-  onUnmounted(() => {
-    root.value?.removeEventListener('wheel', wheel);
-    window.removeEventListener('keydown', keydown);
-  });
+
+    return () => {
+      root.value?.removeEventListener('wheel', wheel);
+      window.removeEventListener('keydown', keydown);
+    };
+  }, []);
   return { page, root, go };
 }

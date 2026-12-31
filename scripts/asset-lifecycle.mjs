@@ -13,10 +13,38 @@ db.version(1).stores({
   syncShadow: 'id',
 });
 globalThis.__assetTest = db;
-const source = (await readFile('src/features/sync/assets.ts', 'utf8')).replace(
-  "import { database } from '../../shared/storage/database';",
-  'const database=globalThis.__assetTest;',
-).replace("import { guestMode } from '../../shared/storage/account';", 'const guestMode = false;');
+await writeFile(
+  'work/asset-test/base64.mjs',
+  ts.transpileModule(await readFile('src/shared/base64.ts', 'utf8'), {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ES2022,
+    },
+  }).outputText,
+);
+const { decodeBase64, encodeBase64 } =
+  await import('../work/asset-test/base64.mjs');
+for (const size of [0, 1, 2, 3, 255, 12287, 12288, 12289, 1000000]) {
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) bytes[i] = (i * 17 + 132) % 256;
+  const encoded = Buffer.from(bytes).toString('base64');
+  assert.equal(encodeBase64(bytes), encoded);
+  assert.deepEqual(decodeBase64(encoded), bytes);
+}
+assert.throws(() => decodeBase64('not:base64'));
+console.log(
+  'PASS binary message and JSON image conversion across chunk and padding boundaries',
+);
+const source = (await readFile('src/features/sync/assets.ts', 'utf8'))
+  .replace("'../../shared/base64'", "'./base64.mjs'")
+  .replace(
+    "import { database } from '../../shared/storage/database';",
+    'const database=globalThis.__assetTest;',
+  )
+  .replace(
+    "import { guestMode } from '../../shared/storage/account';",
+    'const guestMode = false;',
+  );
 await writeFile(
   'work/asset-test/assets.mjs',
   ts.transpileModule(source, {
@@ -32,14 +60,21 @@ let failUpload = false;
 assets.connectAssetTransport(async (path, method) => {
   assert.equal(method, 'POST');
   uploads++;
-  if (failUpload) throw Object.assign(Error('offline fixture'), { status: 503 });
+  if (failUpload)
+    throw Object.assign(Error('offline fixture'), { status: 503 });
   return {};
 });
 try {
   const image =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF7sAAAAASUVORK5CYII=';
   const icon = 'duoyu-icon:' + JSON.stringify({ mode: 'upload', image });
-  const note = { table: 'memos', id: 'a', base: null, value: { id: 'a', body: image }, revision: '0' };
+  const note = {
+    table: 'memos',
+    id: 'a',
+    base: null,
+    value: { id: 'a', body: image },
+    revision: '0',
+  };
   assert.deepEqual(await assets.encodeChanges([note], 'epoch'), [note]);
   assert.equal(uploads, 0);
   const encoded = await assets.encodeAssets(
@@ -57,42 +92,91 @@ try {
   assert.equal(uploads, 2);
   assert(!clean.value.icon.includes(image));
   assert(clean.base.icon.includes('duoyu-asset:'), 'base changed before merge');
-  const svg = 'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22/%3E';
-  const tab = { id: 'tab', collectionId: 'g', url: 'https://example.test', title: svg, icon: svg };
-  const tabChange = { table: 'savedTabs', id: tab.id, base: tab, value: { ...tab, position: 2 }, revision: '0' };
+  const svg =
+    'data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22/%3E';
+  const tab = {
+    id: 'tab',
+    collectionId: 'g',
+    url: 'https://example.test',
+    title: svg,
+    icon: svg,
+  };
+  const tabChange = {
+    table: 'savedTabs',
+    id: tab.id,
+    base: tab,
+    value: { ...tab, position: 2 },
+    revision: '0',
+  };
   const [saved] = await assets.encodeChanges([tabChange], 'epoch');
   assert.deepEqual(saved.base, { ...tab, icon: '' });
   assert.deepEqual(saved.value, { ...tabChange.value, icon: '' });
-  assert.equal(tab.icon, svg, 'conflict preview and original operation must stay intact');
+  assert.equal(
+    tab.icon,
+    svg,
+    'conflict preview and original operation must stay intact',
+  );
   assert.equal(uploads, 2);
-  const [png] = await assets.encodeChanges([{ ...tabChange, base: null, value: { ...tab, icon: image } }], 'epoch');
+  const [png] = await assets.encodeChanges(
+    [{ ...tabChange, base: null, value: { ...tab, icon: image } }],
+    'epoch',
+  );
   assert.match(png.value.icon, /^duoyu-asset:[a-f0-9]{64}$/);
   assert.equal(png.value.title, svg);
   const batch = Array.from({ length: 64 }, (_, index) => ({
-    ...tabChange, id: 'shared-' + index, base: null,
+    ...tabChange,
+    id: 'shared-' + index,
+    base: null,
     value: { ...tab, id: 'shared-' + index, icon: image, position: index },
   }));
   const beforeBatch = uploads;
   const batchResult = await assets.encodeChanges(batch, 'fresh-epoch');
   console.log('Uploads for 64 links sharing one PNG:', uploads - beforeBatch);
   assert.equal(uploads - beforeBatch, 1);
-  assert.ok(batchResult.every(c => c.value.icon === png.value.icon));
-  const aliases = batch.map((c, i) => i % 2 === 0 ? c : {
-    ...c, value: { ...c.value, icon: image.replace('image/png;', 'image/png;charset=utf-8;') },
-  });
+  assert.ok(batchResult.every((c) => c.value.icon === png.value.icon));
+  const aliases = batch.map((c, i) =>
+    i % 2 === 0
+      ? c
+      : {
+          ...c,
+          value: {
+            ...c.value,
+            icon: image.replace('image/png;', 'image/png;charset=utf-8;'),
+          },
+        },
+  );
   failUpload = true;
-  await assert.rejects(assets.encodeChanges(aliases, 'after-reconnect'), { status: 503 });
+  await assert.rejects(assets.encodeChanges(aliases, 'after-reconnect'), {
+    status: 503,
+  });
   failUpload = false;
   const beforeRetry = uploads;
   const retried = await assets.encodeChanges(aliases, 'after-reconnect');
   assert.equal(uploads - beforeRetry, 1);
   assert.deepEqual(retried, batchResult);
   const wrongType = { ...tab, icon: 'data:image/png;base64,AAABAA==' };
-  const [malformed] = await assets.encodeChanges([{ ...tabChange, base: wrongType, value: wrongType }], 'epoch');
+  const [malformed] = await assets.encodeChanges(
+    [{ ...tabChange, base: wrongType, value: wrongType }],
+    'epoch',
+  );
   assert.equal(malformed.base.icon, '');
   assert.equal(malformed.value.icon, '');
-  await assert.rejects(assets.encodeChanges([{ ...tabChange, value: { ...tab,
-    icon: 'duoyu-icon:' + JSON.stringify({ mode: 'upload', image: svg }) } }], 'epoch'), { status: 415 });
+  await assert.rejects(
+    assets.encodeChanges(
+      [
+        {
+          ...tabChange,
+          value: {
+            ...tab,
+            icon:
+              'duoyu-icon:' + JSON.stringify({ mode: 'upload', image: svg }),
+          },
+        },
+      ],
+      'epoch',
+    ),
+    { status: 415 },
+  );
   assert.deepEqual(
     assets.collectAssets(
       'duoyu-icon:' +

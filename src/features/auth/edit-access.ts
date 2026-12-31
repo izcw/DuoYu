@@ -1,7 +1,7 @@
-import { ref, type Directive } from 'vue';
+import { signal } from '@preact/signals-react';
 import { guestMode } from '../../shared/storage/account';
 
-export const loginPromptOpen = ref(false);
+export const loginPromptOpen = signal(false);
 
 /** Check at the user's edit gesture, before optimistic or persistent changes. */
 export function requireAccount() {
@@ -9,32 +9,13 @@ export function requireAccount() {
   return !guestMode;
 }
 
-function intercept(event: Event) {
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  requireAccount();
+export function guardEdit(event: React.SyntheticEvent) {
+  if (!requireAccount()) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
 }
-function selectKey(event: KeyboardEvent) {
-  if (!['Tab', 'Escape', 'Shift', 'Control', 'Alt', 'Meta'].includes(event.key))
-    intercept(event);
-}
-export const vAccountEdit: Directive<HTMLElement> = {
-  mounted(el) {
-    if (!guestMode) return;
-    el.addEventListener('click', intercept, true);
-    if (el instanceof HTMLSelectElement) {
-      el.addEventListener('pointerdown', intercept, true);
-      el.addEventListener('keydown', selectKey, true);
-      el.addEventListener('change', intercept, true);
-    }
-  },
-  unmounted(el) {
-    el.removeEventListener('click', intercept, true);
-    el.removeEventListener('pointerdown', intercept, true);
-    el.removeEventListener('keydown', selectKey, true);
-    el.removeEventListener('change', intercept, true);
-  },
-};
+export const accountEdit = guestMode ? { onClickCapture: guardEdit } : {};
 
 // A normal click on a draggable link or desktop is still navigation.
 let stopGesture: (() => void) | undefined;
@@ -64,12 +45,11 @@ function watchDrag(event: PointerEvent) {
   window.addEventListener('pointercancel', cleanup, true);
   window.addEventListener('blur', cleanup);
 }
-export const vAccountDrag: Directive<HTMLElement> = {
-  mounted(el, binding) {
-    if (guestMode && binding.value !== false)
-      el.addEventListener('pointerdown', watchDrag, true);
-  },
-  unmounted(el) {
-    el.removeEventListener('pointerdown', watchDrag, true);
-  },
-};
+export function accountDrag(enabled = true) {
+  return guestMode && enabled
+    ? {
+        onPointerDownCapture: (event: React.PointerEvent) =>
+          watchDrag(event.nativeEvent),
+      }
+    : {};
+}

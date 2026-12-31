@@ -1,0 +1,78 @@
+.floating-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  margin: 0;
+  background: none;
+  box-shadow: none;
+  --editor-section-gap: 18px;
+  --editor-label-gap: 8px;
+}
+.floating-editor .library-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 18px 0 16px;
+  border-top: 1px solid var(--theme-border);
+}
+.floating-editor label,
+.floating-editor legend {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--theme-text);
+}
+.floating-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.floating-editor input,
+.floating-editor select {
+  width: 100%;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  color: inherit;
+  background: var(--theme-control);
+  border-radius: 9px;
+}
+.floating-editor input,
+.floating-editor textarea,
+.floating-editor button:not(.color-row button) {
+  border: 0 !important;
+}
+.floating-editor input:not(.inline-icon-editor),
+.floating-editor textarea {
+  background: var(--theme-control);
+  border-radius: 6px;
+}
+.floating-editor input::placeholder {
+  color: var(--theme-muted);
+}
+.floating-editor :is(input, textarea, select):focus-visible {
+  outline: 2px solid var(--theme-focus) !important;
+  outline-offset: 2px;
+}
+
+@media (max-height: 940px) {
+  .floating-editor:has(.link-icon-editor) {
+    gap: 12px;
+    --editor-label-gap: 5px;
+  }
+  .floating-editor:has(.link-icon-editor) .library-form-actions {
+    padding: 12px 0 2px;
+    margin-top: 0;
+  }
+}
+.floating-editor .library-form-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--theme-panel);
+  z-index: 2;
+}

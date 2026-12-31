@@ -1,5 +1,9 @@
 import type { ShortcutItem } from '../../shared/storage/database';
-export const dockPages = ['duoyu-home', 'duoyu-workspace', 'duoyu-memo'] as const;
+export const dockPages = [
+  'duoyu-home',
+  'duoyu-workspace',
+  'duoyu-memo',
+] as const;
 export type DockPage = (typeof dockPages)[number];
 
 export function isDockPage(id: string): id is DockPage {

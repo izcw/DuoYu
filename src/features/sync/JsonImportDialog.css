@@ -1,0 +1,115 @@
+.import-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--theme-text);
+  padding-bottom: 12px;
+}
+.import-content .intro {
+  margin: 0;
+  color: var(--theme-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.file-picker {
+  color: inherit;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 10px;
+  padding: clamp(12px, 3vh, 28px) 16px;
+  background: var(--theme-control);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.file-picker span:last-child {
+  color: var(--theme-muted);
+  font-size: 12px;
+}
+.file-symbol {
+  font-size: 28px;
+  color: var(--theme-muted);
+}
+.file-picker strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.settings-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.settings-option input {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+}
+.import-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.import-summary div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  background: var(--theme-control);
+  border-radius: 8px;
+}
+.import-summary strong {
+  font-size: 20px;
+}
+.import-summary span {
+  color: var(--theme-muted);
+  font-size: 12px;
+}
+.import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.import-content .file-picker:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.import-content .error {
+  color: var(--theme-danger);
+  font-size: 13px;
+}
+.import-content .success {
+  color: var(--theme-success);
+  font-size: 13px;
+}
+.import-content .file-picker:not(:disabled):hover {
+  background: var(--theme-hover);
+}
+
+.import-content .error,
+.import-content .success {
+  margin: 0;
+  line-height: 1.7;
+}
+@media (max-height: 800px), (max-width: 480px) {
+  .import-content {
+    gap: 12px;
+  }
+  .import-content .file-picker {
+    padding: 12px;
+    gap: 6px;
+  }
+  .import-summary div {
+    padding: 8px;
+    gap: 2px;
+  }
+  .import-summary strong {
+    font-size: 17px;
+  }
+}

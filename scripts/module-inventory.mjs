@@ -3,7 +3,11 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
-import { parse } from 'vue/compiler-sfc';
+import { createRequire } from 'node:module';
+// Only the companion admin apps use Vue. Resolve their compiler locally.
+const adminCompiler = createRequire(
+  path.resolve('../DuoYu-ID/admin/package.json'),
+);
 
 const out = path.resolve('work/review-2026-11-04');
 const { files } = JSON.parse(
@@ -127,6 +131,7 @@ for (const entry of files) {
     extra = [],
     registeredTemplateCandidates = [];
   if (file.endsWith('.vue')) {
+    const { parse } = adminCompiler('vue/compiler-sfc');
     const { descriptor, errors } = parse(text, { filename: file });
     if (errors.length) parseErrors.push({ key, errors: errors.map(String) });
     const blocks = [descriptor.script, descriptor.scriptSetup].filter(Boolean);

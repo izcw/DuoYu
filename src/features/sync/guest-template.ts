@@ -4,9 +4,9 @@ import { database } from '../../shared/storage/database';
 import { guestMode } from '../../shared/storage/account';
 import { denormalized, type Entity } from './model';
 import { readResponseBytes } from '../../shared/response-body';
-import { ref } from 'vue';
+import { signal } from '@preact/signals-react';
 
-export const guestTemplateStatus = ref('');
+export const guestTemplateStatus = signal('');
 export async function loadGuestTemplate() {
   if (!guestMode) return;
   try {

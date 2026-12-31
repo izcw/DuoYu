@@ -1,0 +1,70 @@
+.page-icon-picker {
+  color: #000;
+  background: #fff;
+  border-radius: 14px;
+  overflow: hidden;
+  min-width: 0;
+}
+.page-icon-picker .icon-scroll {
+  position: relative;
+  height: clamp(132px, 35svh, 304px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 12px 10px;
+  scroll-padding-block: 12px;
+}
+.page-icon-picker h3 {
+  margin: 16px 0 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.8;
+}
+.page-icon-picker .choices {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  place-items: center;
+  gap: 4px;
+}
+.page-icon-picker button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: min(38px, 100%);
+  aspect-ratio: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 9px;
+}
+.page-icon-picker button:hover {
+  background: #f4f4f4;
+}
+.page-icon-picker button[aria-pressed='true'] {
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px #595959;
+}
+.page-icon-picker button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+@media (max-width: 420px) {
+  .choices {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+html[data-fallback-theme='dark'] .page-icon-picker {
+  color: var(--theme-text);
+  background: var(--theme-panel);
+}
+html[data-fallback-theme='dark'] .page-icon-picker button:hover {
+  background: var(--theme-hover);
+}
+html[data-fallback-theme='dark'] .page-icon-picker button[aria-pressed='true'] {
+  background: var(--theme-control);
+  box-shadow: inset 0 0 0 1.5px var(--theme-focus);
+}

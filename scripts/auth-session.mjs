@@ -165,6 +165,26 @@ async function setup(seed, overrides = {}, site = {}) {
   );
 }
 
+{
+  let checks = 0;
+  const worker = await setup(initial(), {
+    userInfo: async () => {
+      checks++;
+      return account;
+    },
+  });
+  const results = await Promise.all(
+    Array.from({ length: 8 }, () => worker.status()),
+  );
+  assert.equal(checks, 1);
+  for (const result of results) assert.deepEqual(result.view.account, account);
+  await worker.status();
+  assert.equal(checks, 2);
+  console.log(
+    'PASS eight simultaneous status callers share one verification and later requests revalidate',
+  );
+}
+
 let t = await setup(initial());
 assert.deepEqual((await t.status()).view.account, account);
 assert.equal(t.exchanges(), 0); // Empty session cache after browser restart.
